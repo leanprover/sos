@@ -10,7 +10,7 @@ package sos where
 
 require CSDP from git
   "https://github.com/leanprover/csdp-ffi" @
-    "eb41f276101847dd799c703e2378a544591aebf4"
+    "d2aeceae58075f02b03ab34c9d6466e01f4a951a"
 
 require mathlib from git
   "https://github.com/leanprover-community/mathlib4.git" @ "v4.37.1"
