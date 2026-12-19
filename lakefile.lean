@@ -13,11 +13,10 @@ require CSDP from git
     "eb41f276101847dd799c703e2378a544591aebf4"
 
 require mathlib from git
-  "https://github.com/leanprover-community/mathlib4.git" @ "v4.33.1"
+  "https://github.com/leanprover-community/mathlib4.git" @ "v4.37.1"
 
 require HexMvPoly from git
-  "https://github.com/leanprover/hex-mv-poly.git" @
-    "e25a580e1c8ee59d66408031bcb74ed5aca05b95"
+  "https://github.com/leanprover/hex-mv-poly.git" @ "v0.16.0"
 
 -- We don't set `precompileModules := true` on SOS itself: the FFI
 -- (`@[extern]` declarations) lives in `CSDP.Basic`, which has
