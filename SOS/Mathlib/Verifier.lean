@@ -7,7 +7,7 @@ Soundness theorems for SOS certificates.
 import SOS.Mathlib.Certificate
 import SOS.Mathlib.Raw
 import SOS.Mathlib.Polynomial
-import Mathlib.Data.Real.Basic
+import Mathlib.Basic.Real.Basic
 import Mathlib.Data.List.GetD
 import Mathlib.Algebra.Order.Ring.Defs
 import Mathlib.Tactic.Linarith

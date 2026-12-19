@@ -8,7 +8,7 @@ import SOS.Core
 import Mathlib.Algebra.MvPolynomial.Basic
 import Mathlib.Algebra.MvPolynomial.CommRing
 import Mathlib.Algebra.Algebra.Rat
-import Mathlib.Data.Real.Basic
+import Mathlib.Basic.Real.Basic
 
 namespace CPoly.CMvPolynomial
 
@@ -84,7 +84,7 @@ def toMvPolynomial (p : CMvPolynomial n Rat) : MvPolynomial (Fin n) Rat :=
 
 private theorem coeff_toMvPolynomial (m : Mono n)
     (p : CMvPolynomial n Rat) :
-    MvPolynomial.coeff (monoEquiv m) (toMvPolynomial p) =
+    (toMvPolynomial p).coeff (monoEquiv m) =
       Hex.MvPoly.coeff m p := by
   rw [toMvPolynomial, MvPolynomial.coeff_sum]
   by_cases hm : m ∈ p.monomials
@@ -122,11 +122,11 @@ attribute [local simp] coeff_toMvPolynomial
   by_cases h : m = Mono.zero
   · subst m
     simp
-  · have hz : (0 : Fin n →₀ Nat) ≠ monoEquiv m := by
+  · have hz : monoEquiv m ≠ (0 : Fin n →₀ Nat) := by
       intro heq
       apply h
       apply monoEquiv.injective
-      simpa using heq.symm
+      simpa using heq
     simp [h, hz]
 
 @[simp] theorem toMvPolynomial_X (i : Fin n) :
@@ -139,10 +139,10 @@ attribute [local simp] coeff_toMvPolynomial
   by_cases h : m = Mono.unit i
   · subst m
     simp
-  · have h' : monoEquiv (Mono.unit i) ≠ monoEquiv m := by
+  · have h' : monoEquiv m ≠ monoEquiv (Mono.unit i) := by
       intro heq
-      exact h (monoEquiv.injective heq).symm
-    rw [if_neg h, if_neg h']
+      exact h (monoEquiv.injective heq)
+    simp only [h, h', ite_false]
 
 @[simp] theorem toMvPolynomial_one :
     toMvPolynomial (1 : CMvPolynomial n Rat) = 1 := by
