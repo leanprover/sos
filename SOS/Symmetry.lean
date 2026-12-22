@@ -9,7 +9,7 @@ polynomial (`target`, every `gᵢ`, every `pⱼ`). For such π, the σ₀
 Gram matrix `Q` admits the symmetry `Q[π̂(i), π̂(j)] = Q[i, j]` where
 `π̂` is the lift of π to the σ₀ basis monomials. This file builds the
 permutation group of the problem and the resulting equality
-constraints on `Q` for CSDP to enforce, following Harrison's
+constraints on `Q` for the search to impose, following Harrison's
 `sumofsquares_general_symmetry` (`sos.ml:1487`).
 -/
 import SOS.Polynomial

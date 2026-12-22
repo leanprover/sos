@@ -341,6 +341,47 @@ def mulVec (A : Mat) (v : FloatArray) : FloatArray := Id.run do
 
 /-! ### Cholesky -/
 
+/-- Off-diagonal mass, relative to the whole, below which the Jacobi
+iteration stops. -/
+def jacobiTol : Float := 1e-24
+
+/-- Eigenvalues of a symmetric matrix and an orthonormal matrix whose
+columns are corresponding eigenvectors, by cyclic Jacobi rotations. -/
+def symEigen (A : Mat) (sweeps : Nat := 60) : FloatArray × Mat := Id.run do
+  let n := A.n
+  let mut a := A.data
+  let mut v := (scalarId n fOne).data
+  let total := vecDot a a
+  for _ in [0:sweeps] do
+    let mut off := fZero
+    for p in [0:n] do
+      for q in [p+1:n] do
+        off := off + a.get! (p * n + q) * a.get! (p * n + q)
+    if off ≤ jacobiTol * total then break
+    for p in [0:n] do
+      for q in [p+1:n] do
+        let apq := a.get! (p * n + q)
+        if apq != fZero then
+          let θ := (a.get! (q * n + q) - a.get! (p * n + p)) / (fTwo * apq)
+          let t := (if θ ≥ fZero then fOne else -fOne) / (θ.abs + (θ * θ + fOne).sqrt)
+          let c := fOne / (t * t + fOne).sqrt
+          let sn := t * c
+          for k in [0:n] do
+            let akp := a.get! (k * n + p)
+            let akq := a.get! (k * n + q)
+            a := (a.set! (k * n + p) (c * akp - sn * akq)).set! (k * n + q) (sn * akp + c * akq)
+          for k in [0:n] do
+            let apk := a.get! (p * n + k)
+            let aqk := a.get! (q * n + k)
+            a := (a.set! (p * n + k) (c * apk - sn * aqk)).set! (q * n + k) (sn * apk + c * aqk)
+          for k in [0:n] do
+            let vkp := v.get! (k * n + p)
+            let vkq := v.get! (k * n + q)
+            v := (v.set! (k * n + p) (c * vkp - sn * vkq)).set! (k * n + q) (sn * vkp + c * vkq)
+  let mut ev := FloatArray.emptyWithCapacity n
+  for i in [0:n] do ev := ev.push (a.get! (i * n + i))
+  return (ev, ⟨n, v⟩)
+
 /-- Lower-triangular Cholesky factor `L` with `A = L Lᵀ` (upper part zero),
 or `none` if a pivot is not positive and finite (in particular, if `A` is
 not positive definite). Only the lower triangle of `A` is read. -/

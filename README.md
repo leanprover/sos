@@ -24,15 +24,16 @@ require sos from git
   "https://github.com/leanprover/sos.git" @ "main"
 ```
 
-Then `import SOS` and use `by sos`. The system BLAS/LAPACK runtime must
-be installed; see [Native dependency troubleshooting](#native-dependency-troubleshooting).
+Then `import SOS` and use `by sos`. The library is pure Lean: there are no
+system dependencies.
 
 ## Status
 
 The `by sos` tactic closes nonlinear-real-arithmetic goals end-to-end:
-reify the goal, encode an SDP, call CSDP, round the float Gram matrix
-to rationals, decompose via LDLᵀ + Lagrange four-square, and dispatch
-the matching verifier-soundness lemma.
+reify the goal, encode the certificate's Gram matrices as a linear matrix
+inequality, solve it with a pure-Lean interior-point method, round the
+solution to rationals, decompose via LDLᵀ, and dispatch the matching
+verifier-soundness lemma.
 
 ## Examples
 
@@ -80,7 +81,7 @@ example : ∀ a b : ℕ, b ≠ 0 → a = b * (a / b) + a % b := by sos
 
 `by sos?` reports the witness it found as a `Try this:` suggestion
 that you can paste back as a `sos_witness …` invocation, freezing the
-proof so it no longer depends on calling CSDP at compile time:
+proof so it no longer depends on the numerical search at compile time:
 
 ```lean
 example (x : ℝ) : 0 ≤ x^2 + 1 := by sos?
@@ -114,8 +115,8 @@ example : True := by
 Opting into the Positivstellensatz power refutation with
 `maxRefutationPower` closes it anyway — `by sos` negates the goal to
 `0 < -M`, searches for `-M = σ₀ + σ₁·(-M)` (Harrison's
-`REAL_NONLINEAR_PROVER`), and recovers the exact rational certificate
-from CSDP's rank-deficient solution by facial reduction:
+`REAL_NONLINEAR_PROVER`), and recovers the exact rational certificate,
+which lies on the boundary of the cone of PSD matrices, by facial reduction:
 
 ```lean
 example (x y : ℝ) : 0 ≤ x^4*y^2 + x^2*y^4 + 1 - 3*x^2*y^2 := by
@@ -123,7 +124,7 @@ example (x y : ℝ) : 0 ≤ x^4*y^2 + x^2*y^4 + 1 - 3*x^2*y^2 := by
 ```
 
 This is off by default because each power is a family of
-growing-degree CSDP solves whose required degree is not known in
+growing-degree solves whose required degree is not known in
 advance; see [Scope and limits](#scope-and-limits).
 
 The soundness lemmas reduce to `IsSumSq.nonneg` (Mathlib) once the
@@ -133,9 +134,9 @@ both following
 Harrison's [TPHOLs 2007 paper]
 (https://link.springer.com/chapter/10.1007/978-3-540-74591-4_9):
 
-- **`min tr(X)` cost matrix.** CSDP's interior-point step has no
-  preferred direction on a singleton boundary feasible set, so we
-  give it the trace objective Harrison reports works empirically.
+- **Rounding from the interior.** The solver looks for a point strictly
+  inside the feasible set, with a margin, and rounds that: a point on the
+  boundary of the PSD cone rarely survives rounding.
 - **Zero-pivot LDLᵀ.** Rank-deficient SOS Grams (`(x + y)²` has
   Gram `[[1,1],[1,1]]`, rank 1) require the "completing the square"
   routine to accept a zero pivot when the residual column is also
@@ -154,11 +155,11 @@ general `hex-mv-poly-mathlib` correspondence package.
 ## Scope and limits
 
 - **Rational certificates only.** Witnesses live in
-  `CMvPolynomial n ℚ` throughout. CSDP returns floats, which we round
-  against a denominator schedule (Harrison's `find_rounding` exactly:
-  the integers `[1..31]`, then the powers of two `2^5 … 2^66`, capped
-  per-call by `Config.maxRoundingDenomLog2`, the base-2 log of the cap,
-  default `66`) and decompose via rational LDLᵀ. Each σ-block is a
+  `CMvPolynomial n ℚ` throughout. The solver works in floating point; we
+  round its solution against a denominator schedule (the denominators of
+  the problem data first, then the integers `[1..31]`, then the powers of
+  two `2^5 … 2^66`, capped per-call by `Config.maxRoundingDenomLog2`, the
+  base-2 log of the cap, default `66`) and decompose via rational LDLᵀ. Each σ-block is a
   weighted sum of squares `Σᵢ cᵢ · pᵢ²` with `cᵢ ∈ ℚ≥0`; the
   non-negativity is `decide +kernel`-checked at certificate time.
   There is no support for algebraic-extension coefficients — a goal
@@ -171,11 +172,10 @@ general `hex-mv-poly-mathlib` correspondence package.
   local context. Recognised constraint shapes are `0 ≤ g`, `g ≤ 0`
   (encoded as `0 ≤ −g`), and `0 < g` (used via `le_of_lt`).
   Unconstrained goals reduce to `target = σ₀`. Strict positivity
-  `0 < p` is handled by an LP-slack maximisation: one extra
-  decision variable `λ ≥ 0` enters the SDP via the constant-monomial
-  equality, CSDP maximises it to discover the largest admissible
-  slack `λ*`, and then `ε = 2^-k` near `λ*` is fed to the standard
-  feasibility pipeline to produce the verifiable certificate.
+  `0 < p` adds a slack: one extra variable `λ ≥ 0`, as its own `1 × 1`
+  block, enters via the constant-monomial equality. The solver rounds
+  from an interior point, so the rounded `λ` is positive and is the
+  certificate's `ε`.
   Infeasibility uses `target = −1`.
 
 - **Single fixed relaxation level by default.** Multiplier basis sizes
@@ -192,20 +192,20 @@ general `hex-mv-poly-mathlib` correspondence package.
   `maxRefutationPower := k` enables Harrison's `REAL_NONLINEAR_PROVER`
   power refutation: for `i = 1 … k` it searches for a certificate of
   `−(−p)^i` against `{−p ≥ 0}` (negate the goal, then refute `0 < −p`),
-  and recovers the exact rational certificate from CSDP's rank-deficient
-  boundary solution by **facial reduction** — rationalising the
-  null-space projector of the float Gram and imposing it as exact linear
-  constraints. This is off by default: each power is a family of
-  growing-degree CSDP solves, the required degree is unknown a priori,
-  and the recovery adds a symmetric eigendecomposition per block.
+  and recovers the exact rational certificate from a boundary solution by
+  **facial reduction**: the Gram blocks of every solution share a null
+  space, which is rounded to rationals and imposed exactly, shrinking
+  each block until the problem has an interior. This is off by default:
+  each power is a family of growing-degree solves, and the required
+  degree is unknown a priori.
 
-- **Search failure is not a soundness failure.** When CSDP returns an
-  unusable status, when no rounding denominator validates, or when
+- **Search failure is not a soundness failure.** When the solver does not
+  converge, when no rounding denominator validates, or when
   LDLᵀ reconstruction can't close the certificate, `by sos` reports
   "no certificate found" and leaves the goal open. The
   `Certificate.checks` predicate that closes the goal is
   `decide +kernel`-checked against `Certificate n` data, so a proof
-  that goes through is independent of CSDP correctness.
+  that goes through is independent of the floating-point solver.
 
 ## Building and testing
 
@@ -222,27 +222,9 @@ lake test
 
 `lake test` elaborates `SOSTest`, which runs `by sos` against every
 example in [`SOSTest/Examples.lean`](SOSTest/Examples.lean) — each
-invocation calls CSDP, rounds the Gram matrix, reconstructs the
+invocation runs the solver, rounds the Gram matrices, reconstructs the
 certificate, and checks it. A passing `lake test` is end-to-end
 verification of the search/round/reconstruct/verify pipeline.
-
-### Native dependency troubleshooting
-
-The tactic calls CSDP through `csdp-ffi`, so BLAS/LAPACK must be
-available before Lean can load the native solver. The `csdp-ffi` package owns
-the resolved native artifacts and propagates them to SOS and its downstream
-consumers; downstream lakefiles do not need CSDP, BLAS, or LAPACK link flags.
-If `lake build` or `lake test` fails while compiling or linking native code,
-run:
-
-```
-(cd .lake/packages/CSDP && lake script run checkNativeDeps)
-```
-
-That preflight reports the platform-specific packages or SDK paths expected by
-the native build. For examples that invoke CSDP, prefer Lake targets such as
-`lake test`. A direct Lean invocation must receive the setup file generated by
-Lake (for example, `lake env lean SomeFile.lean --setup=path/to/setup.json`).
 
 ### Lean toolchain
 
@@ -260,8 +242,8 @@ The tactic runs three stages on a `by sos` goal:
    `SOS.Poly.Raw` ASTs for the conclusion and each constraint
    hypothesis (drawn from `intro`-binders and the local context).
 2. `SOS.Engine.solve` owns the complete search policy. It builds the
-   Putinar-form SDP, calls CSDP, rounds the float Gram matrix to rationals,
-   runs LDLᵀ, and returns a structured result covering every proof route.
+   Putinar-form matrix inequality, solves it, rounds the solution to
+   rationals, runs LDLᵀ, and returns a structured result covering every proof route.
 3. `SOS.Mathlib.Tactic` reruns `SOS.Engine.Result.check` and discharges the
    real-arithmetic goal via the matching soundness lemma in
    `SOS.Mathlib.Verifier`.
@@ -273,8 +255,11 @@ The tactic runs three stages on a `by sos` goal:
 | `SOS.Certificate` | `Goal n`, `SOSDecomp`, `Certificate n`, `checks` predicate. |
 | `SOS.Core` | Stable Mathlib-free data and executable-checking interface for proof-facing consumers. |
 | `SOS.LDL` | Rational LDLᵀ and Gram→weighted-square reconstruction. |
-| `SOS.Search` | Putinar-form SDP encoding, CSDP integration, rounding and reconstruction. |
-| `SOS.Engine` | Native solver façade: public `Config`, `Problem`, `Result`, `solve`, and deterministic `Result.check`. |
+| `SOS.Numeric.*` | Dense floating-point kernels, block-diagonal SDPs, and the primal–dual interior-point solver. |
+| `SOS.LMI` | Rational linear matrix inequalities: image and kernel forms, rounding, exact check, facial reduction. |
+| `SOS.Gram` | Certificate shape → exact coefficient equations → matrix inequality → certificate. |
+| `SOS.Search` | Basis selection and the search over relaxation depth, products and strategies. |
+| `SOS.Engine` | Solver façade: public `Config`, `Problem`, `Result`, `solve`, and deterministic `Result.check`. |
 | `SOS.Mathlib.Raw` | Interpretation of the raw and typed polynomial syntax over `ℝ`. |
 | `SOS.Mathlib.Certificate` | Interpretation of certificate decompositions and checked identities over `ℝ`. |
 | `SOS.Mathlib.Polynomial` | Narrow real interpretation and operation-preservation lemmas. |
@@ -291,17 +276,8 @@ The tactic runs three stages on a `by sos` goal:
 |---|---|
 | [`leanprover-community/mathlib4`](https://github.com/leanprover-community/mathlib4) | Real semantics, soundness proofs, reification, lifting and tactic elaboration under `SOS/Mathlib/`. |
 | [`leanprover/hex-mv-poly`](https://github.com/leanprover/hex-mv-poly) | Mathlib-free kernel-decidable multivariate-polynomial substrate. |
-| [`leanprover/csdp-ffi`](https://github.com/leanprover/csdp-ffi) | FFI wrapper around CSDP 6.2.0. Vendored CSDP source. |
 
-System dependencies (BLAS/LAPACK, transitively via csdp-ffi):
-
-| Platform | Packages |
-|----------|---|
-| Linux    | `liblapack-dev libblas-dev gfortran` |
-| macOS    | Apple Command Line Tools (Accelerate framework) |
-| Windows  | MSYS2 mingw-w64 with `mingw-w64-x86_64-openblas` |
-
-CI runs Linux-only.
+CI runs on Linux and macOS.
 
 ## Contributing
 
@@ -310,14 +286,11 @@ test expectations.
 
 ## Licence
 
-Apache License 2.0 (see [LICENSE](LICENSE)). Transitively, CSDP is
-distributed under the
-[Eclipse Public License 1.0](https://github.com/coin-or/Csdp/blob/master/LICENSE).
+Apache License 2.0 (see [LICENSE](LICENSE)).
 
 ## References
 
 - John Harrison, "Verifying Nonlinear Real Formulas Via Sums of Squares" (TPHOLs 2007).
 - Pablo Parrilo, *Structured Semidefinite Programs and Semialgebraic Geometry* (Caltech PhD, 2000).
 - Helena Peyrl & Pablo Parrilo, "Computing sum of squares decompositions with rational coefficients" (Theor. Comput. Sci. 2008).
-- Brian Borchers, [CSDP](https://github.com/coin-or/Csdp).
 - [Coq Micromega `psatz`](https://coq.inria.fr/refman/addendum/micromega.html) — design template.

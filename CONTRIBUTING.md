@@ -11,7 +11,7 @@ lake exe cache get
 lake test
 ```
 
-`lake test` is the primary check. It builds `SOSTest`, including examples that call CSDP through the `csdp-ffi` FFI, so running individual test files with `lake env lean` is not equivalent for `by sos` examples.
+`lake test` is the primary check. It builds `SOSTest`. To run one test file on its own, use `lake lean SOSTest/Foo.lean` rather than `lake env lean`: the solver (`SOSNumeric`) is a precompiled library, and Lake must supply it.
 
 ## Pull Requests
 

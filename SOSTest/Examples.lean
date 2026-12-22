@@ -5,8 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 `by sos` showcase — the primary entry point for evaluating this
 package. The tactic discharges polynomial (in)equality goals over
 ℝ (and ℤ / ℚ / ℕ, lifted automatically) by finding a Positivstellensatz
-certificate: it shells out to CSDP, rounds the floating-point Gram
-matrix to ℚ, then verifies the resulting sum-of-squares identity
+certificate: it solves a matrix inequality numerically, rounds the
+floating-point solution to ℚ, then verifies the resulting sum-of-squares identity
 inside the kernel.
 
 Layout:
@@ -89,7 +89,7 @@ example (x y : ℝ) : 0 < x^2 + y^2 + 1/500 := by sos
 
 -- Small strict-positivity slack: `1/2^20`. Historically this was the
 -- tightest the search could close because of an old `fourSquaresNat`
--- decomposition cap; now the limiting factor is CSDP's float rounding,
+-- decomposition cap; now the limiting factor is floating-point rounding,
 -- not the rationaliser.
 example (x : ℝ) : 0 < x^2 + 1/1048576 := by sos
 
@@ -216,11 +216,11 @@ example : ∀ n : ℕ, n ≤ n * n := by sos
 
 `sos?` runs the search and prints a `Try this:` suggestion of an
 explicit `sos_witness`. The witness is then statically checked at
-elaboration time, with no CSDP call — useful for committing a
+elaboration time, with no numerical search — useful for committing a
 certificate that you don't want re-derived on every build. -/
 
 /-- info: Try this:
-  [apply] sos_witness { sigmas := [([], { terms := [((1 : ℚ), CMvPolynomial.C (1 : ℚ)), ((1 : ℚ), CMvPolynomial.X 0)] })] }
+  [apply] sos_witness { sigmas := [([], { terms := [((1 : ℚ), CMvPolynomial.X 0), ((1 : ℚ), CMvPolynomial.C (1 : ℚ))] })] }
 -/
 #guard_msgs in
 example (x : ℝ) : 0 ≤ x^2 + 1 := by sos?
@@ -231,7 +231,7 @@ example (x : ℝ) : 0 ≤ x^2 + 1 := by
 
 -- For strict positivity, the `Try this:` suggestion includes `with ε := …`.
 /-- info: Try this:
-  [apply] sos_witness { sigmas := [([], { terms := [((1 : ℚ), CMvPolynomial.X 0)] })] } with ε := (1 : ℚ)
+  [apply] sos_witness { sigmas := [([], { terms := [((1 : ℚ), CMvPolynomial.X 0), (((1 : ℚ) / 2), CMvPolynomial.C (1 : ℚ))] })] } with ε := ((1 : ℚ) / 2)
 -/
 #guard_msgs in
 example (x : ℝ) : 0 < x^2 + 1 := by sos?
@@ -242,8 +242,8 @@ example (x : ℝ) : 0 < x^2 + 1 := by
 -- For boundary-tight strict goals (issue #46), `sos?` emits the
 -- replayable `sos_witness <cert> with exponent := <n>` form. The
 -- inline cert verifies `−pol^n` against the augmented inequality
--- list `gs ++ [−p]`. The exact CSDP-found cert isn't a stable
--- string (Gram entries depend on the SDP solver path), so we only
+-- list `gs ++ [−p]`. The exact cert found by the search isn't a
+-- stable string (Gram entries depend on the solver path), so we only
 -- check that the hand-rolled minimal witness replays. The minimal
 -- cert here is `σ_{[1]} = 1`, contributing `1 · (−x²) = −x²` against
 -- `gs ++ [-p] = [x, -x²]`.
@@ -314,7 +314,7 @@ example : True := by
   trivial
 
 -- ...but `maxRefutationPower` closes it via the Positivstellensatz power
--- refutation plus facial-reduction rational recovery (issue: non-SOS
+-- refutation plus facial reduction (issue: non-SOS
 -- non-negative targets). Harrison's `REAL_SOS` proves the same bare
 -- Motzkin via `REAL_NONLINEAR_PROVER` at degree 8.
 example (x y : ℝ) : 0 ≤ x^4*y^2 + x^2*y^4 + 1 - 3*x^2*y^2 := by

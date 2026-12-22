@@ -16,7 +16,7 @@ open CPoly
 * `maxDepth` is the iterative-deepening cap. At each
   `extraDeg ∈ [0..maxDepth]`, the σ₀ and σᵢ bases grow by one monomial degree.
   Harrison's `REAL_SOS` reports needing depth up to 12; each level is a fresh
-  CSDP solve and scales combinatorially with the basis. The default `1` is the
+  solve and scales combinatorially with the basis. The default `1` is the
   largest value with no measurable cost over `0` on the regression suite and
   unlocks the discriminant identity. Raise it per call for hard targets.
 * `maxRoundingDenomLog2` is the base-2 logarithm of the largest candidate in
@@ -36,7 +36,7 @@ open CPoly
   budget. `0` disables this route. Positive values let unconstrained closed
   goals search for certificates of `−(−p)^i`, which is the route for genuinely
   non-SOS non-negative polynomials such as Motzkin's. It is disabled by
-  default because every power starts a family of growing-degree CSDP solves
+  default because every power starts a family of growing-degree solves
   and rational reconstruction gets harder; hard targets may also need a
   larger `maxDepth`. -/
 structure Config where

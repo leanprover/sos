@@ -60,7 +60,8 @@ LDLᵀ check.
 -/
 import SOS.Numeric.IPM
 import SOS.Numeric.Round
-import SOS.LDL
+import SOS.LDL.Decompose
+import Std.Data.HashMap
 
 namespace SOS
 
@@ -111,6 +112,59 @@ def normalize (r : Array (Nat × Rat)) : SpRow := Id.run do
   return out
 
 end SpRow
+
+/-! ### Exact sparse elimination -/
+
+/-- The result of eliminating a sparse linear system. -/
+structure Elimination where
+  /-- For each unknown: `none` if it is free, otherwise its value as an
+  affine function `(Σ c_v x_v, c₀)` of the free unknowns. -/
+  value : Array (Option (SpRow × Rat))
+  deriving Inhabited
+
+namespace Elimination
+
+/-- Eliminate `Σ a_v x_v = r`, one row at a time; each row is reduced by
+the pivots found so far and then pivots on its lowest-numbered unknown.
+`none` if the system is inconsistent. -/
+def run (numVars : Nat) (rows : Array (SpRow × Rat)) : Option Elimination := Id.run do
+  let mut pivot : Array (Option (SpRow × Rat)) := Array.replicate numVars none
+  let mut order : Array Nat := #[]
+  for (r0, c0) in rows do
+    let mut r := r0
+    let mut c := c0
+    let mut changed := true
+    while changed do
+      changed := false
+      for (v, a) in r do
+        if let some (pr, pc) := pivot[v]! then
+          r := r.axpy (-a) pr
+          c := c - a * pc
+          changed := true
+          break
+    match r[0]? with
+    | none => if c != 0 then return none
+    | some (v, a) =>
+      pivot := pivot.set! v (some (r.scale (1 / a), c / a))
+      order := order.push v
+  -- back-substitute, latest pivot first
+  let mut value : Array (Option (SpRow × Rat)) := Array.replicate numVars none
+  for idx in [0:order.size] do
+    let v := order[order.size - 1 - idx]!
+    let some (pr, pc) := pivot[v]! | continue
+    let mut acc : SpRow := #[]
+    let mut c := pc
+    for (w, a) in pr do
+      if w == v then continue
+      match value[w]! with
+      | some (er, ec) =>
+        acc := acc.axpy (-a) er
+        c := c - a * ec
+      | none => acc := acc.axpy (-a) #[(w, 1)]
+    value := value.set! v (some (acc, c))
+  return some { value }
+
+end Elimination
 
 /-! ### The problem -/
 
@@ -386,6 +440,10 @@ structure Solution where
   denom : Nat
   deriving Inhabited
 
+/-- Are the blocks `bs` positive definite? -/
+def Solution.definite (s : Solution) (bs : List Nat) : Bool :=
+  bs.all fun b => (s.ldl[b]?.map fun l => (List.range l.n).all (l.D[·]! > 0)).getD false
+
 /-- Exact test of `G(y) ⪰ 0`. -/
 def check (L : LMI) (y : Array Rat) (d : Nat := 1) : Option Solution := do
   let blocks := L.eval y
@@ -395,8 +453,10 @@ def check (L : LMI) (y : Array Rat) (d : Nat := 1) : Option Solution := do
 def roundFilterShift : Float := 1e-7
 
 /-- Round `y` at each denominator in turn and return the first candidate
-that passes the exact test. -/
-def round (L : LMI) (sc : Float) (dens : List Nat) (y : FloatArray) : Option Solution := Id.run do
+that passes the exact test, with the blocks in `definite` positive
+definite. -/
+def round (L : LMI) (sc : Float) (dens : List Nat) (y : FloatArray)
+    (definite : List Nat := []) : Option Solution := Id.run do
   if !vecFinite y then return none
   let mut last : Array Rat := #[]
   for d in dens do
@@ -406,7 +466,8 @@ def round (L : LMI) (sc : Float) (dens : List Nat) (y : FloatArray) : Option Sol
     -- cheap floating-point filter
     let yf : FloatArray := ⟨yr.map ratToFloat⟩
     if !(L.evalFloat sc yf roundFilterShift).all Mat.isPosDef then continue
-    if let some s := L.check yr d then return some s
+    if let some s := L.check yr d then
+      if s.definite definite then return some s
   return none
 
 /-! ### The search -/
@@ -425,6 +486,8 @@ structure Config where
   interiorMargin : Float := 0.25
   /-- rounding schedule -/
   denominators : List Nat := defaultDenominators
+  /-- blocks that must be positive definite, not just semidefinite -/
+  definite : List Nat := []
   maxIter : Nat := 100
   deriving Inhabited
 
@@ -468,12 +531,14 @@ def roundGate : Float := 1e-3
 def fQuarter : Float := 0.25
 def fThreeQuarters : Float := 0.75
 
-/-- Decide `G(y) ⪰ 0` for some rational `y`. -/
-def solve (L : LMI) (cfg : Config := {}) : Outcome := Id.run do
+/-- Decide `G(y) ⪰ 0` for some rational `y`, without facial reduction.
+When no interior was found, also returns the phase-1 point, which lies
+near the relative interior of the feasible set. -/
+def solveDirect (L : LMI) (cfg : Config := {}) : Outcome × Option FloatArray := Id.run do
   if L.m == 0 then
     match L.check #[] with
-    | some s => return .found s
-    | none => return .infeasible false
+    | some s => return (.found s, none)
+    | none => return (.infeasible false, none)
   let scR := L.scaleFactor
   let sc := ratToFloat scR
   let dens := cfg.denominators
@@ -502,15 +567,15 @@ def solve (L : LMI) (cfg : Config := {}) : Outcome := Id.run do
   if cfg.onePhase then
     let (r0, y0) := phase2 fZero watch0 none
     match r0.status with
-    | .stopped .dualRay | .stopped .primalRay => return .infeasible true
+    | .stopped .dualRay | .stopped .primalRay => return (.infeasible true, none)
     | .stopped (.primalInterior τ) | .stopped (.dualInterior τ) =>
       let (r1, y1) := phase2 (fHalf * τ) {} (some y0)
-      if let some s := round L sc dens y1 then return .found s
-      if let some s := round L sc dens y0 then return .found s
+      if let some s := round L sc dens (definite := cfg.definite) y1 then return (.found s, none)
+      if let some s := round L sc dens (definite := cfg.definite) y0 then return (.found s, none)
       let _ := r1
     | _ =>
       if r0.err < roundGate then
-        if let some s := round L sc dens y0 then return .found s
+        if let some s := round L sc dens (definite := cfg.definite) y0 then return (.found s, none)
     r0? := some (r0, y0)
   -- phase 1
   let (r1, t, y1) : IPMResult × Float × FloatArray :=
@@ -541,11 +606,11 @@ def solve (L : LMI) (cfg : Config := {}) : Outcome := Id.run do
     | .stopped .primalObjAbove => K?.isNone
     | .stopped .dualObjBelow => K?.isSome
     | _ => false
-  if infeasStop then return .infeasible false
+  if infeasStop then return (.infeasible false, none)
   let u := max phase1InfeasTol (phase1ErrFactor * r1.err)
   let failed := match r1.status with | .failed => true | _ => false
-  if !interiorStop && t < -u then return .infeasible false
-  if failed && !interiorStop && u ≥ roundGate then return .failed
+  if !interiorStop && t < -u then return (.infeasible false, none)
+  if failed && !interiorStop && u ≥ roundGate then return (.failed, some y1)
   let interior := interiorStop || t > u
   -- phase 2
   let (r2, y2) :=
@@ -553,11 +618,196 @@ def solve (L : LMI) (cfg : Config := {}) : Outcome := Id.run do
     else match r0? with
       | some r => r
       | none => phase2 fZero {} none
-  if let some s := round L sc dens y2 then return .found s
-  if let some s := round L sc dens y1 then return .found s
+  if let some s := round L sc dens (definite := cfg.definite) y2 then return (.found s, none)
+  if let some s := round L sc dens (definite := cfg.definite) y1 then return (.found s, none)
   match r2.status with
-  | .failed => return .failed
-  | _ => return .unrounded
+  | .failed => return (.failed, some y1)
+  | _ => return (.unrounded, some y1)
+
+/-! ### Facial reduction
+
+When the feasible set has no interior, all its points share a null space
+in some blocks, and a point near its relative interior shows that null
+space as a cluster of small eigenvalues. Rounding a basis of it to
+rationals and imposing `G(y) u = 0` exactly confines the search to that
+face of the cone. Each block then reduces to a principal submatrix, and
+the smaller problem usually has an interior. -/
+
+/-- Eigenvalues below this fraction of the largest may belong to the null space. -/
+def faceNullTol : Float := 1e-4
+/-- The null space must be separated from the rest of the spectrum by this factor. -/
+def faceGap : Float := 100
+def fTiny : Float := 1e-300
+
+/-- A numerical null space of a symmetric matrix with eigenvalues `ev` and
+eigenvectors `V`, separated by a gap from the rest of the spectrum and
+from `lmax`, the largest eigenvalue over all blocks. In reduced row
+echelon form: the pivot column of each row, and the rows. -/
+def nullSpace (ev : FloatArray) (V : Mat) (lmax : Float) : Array Nat × Array FloatArray := Id.run do
+  let n := V.n
+  if n == 0 then return (#[], #[])
+  let idx := (Array.range n).qsort fun i j => ev.get! i < ev.get! j
+  let mut best := fZero
+  let mut cut := 0
+  for k in [0:n] do
+    let e := ev.get! idx[k]!
+    if e > faceNullTol * lmax then break
+    let next := if k + 1 < n then ev.get! idx[k + 1]! else lmax
+    let ratio := next / max e.abs (fTiny * lmax)
+    if ratio > best then
+      best := ratio
+      cut := k + 1
+  if best < faceGap then return (#[], #[])
+  let mut rows : Array FloatArray := #[]
+  for r in [0:cut] do
+    let c := idx[r]!
+    let mut row := FloatArray.emptyWithCapacity n
+    for i in [0:n] do row := row.push (V.get i c)
+    rows := rows.push row
+  -- row echelon form, pivoting on the largest entry of each row in turn
+  let mut pivots : Array Nat := #[]
+  for r in [0:cut] do
+    let row := rows[r]!
+    let mut c := 0
+    let mut mx := -fOne
+    for i in [0:n] do
+      if !pivots.contains i && (row.get! i).abs > mx then
+        mx := (row.get! i).abs
+        c := i
+    let row := vecScale (fOne / row.get! c) row
+    rows := rows.set! r row
+    for r' in [0:cut] do
+      if r' != r then
+        let f := rows[r']!.get! c
+        if f != fZero then rows := rows.modify r' (vecAxpy · (-f) row)
+    pivots := pivots.push c
+  return (pivots, rows)
+
+/-- `L` confined to a face: the problem over the remaining parameters `z`,
+and how to recover `y`. -/
+structure Face where
+  lmi : LMI
+  /-- each original parameter as an affine function `(Σ a_w z_w, c)` of `z` -/
+  y : Array (SpRow × Rat)
+  /-- for each block of `lmi`, the original block -/
+  blocks : Array Nat
+
+def Face.lift (F : Face) (z : Array Rat) : Array Rat :=
+  F.y.map fun (r, c) => r.foldl (fun s (w, a) => s + a * z[w]!) c
+
+/-- Confine `L` to `G_b(y) u = 0` for each rational vector `u` of
+`null[b]`, given in reduced row echelon form with its pivots. `none` if
+there is no such `y`. -/
+def restrict (L : LMI) (null : Array (Array Nat × Array (Array Rat))) : Option Face := do
+  -- `(G_b(y) u)_i = Σ_k y_k (G_k u)_i + (G₀ u)_i`, keyed by `(b, u, i)`
+  let mut acc : Std.HashMap (Nat × Nat × Nat) (Array (Nat × Rat) × Rat) := {}
+  let add := fun (acc : Std.HashMap (Nat × Nat × Nat) (Array (Nat × Rat) × Rat))
+      (key : Nat × Nat × Nat) (k : Nat) (w : Rat) =>
+    if w == 0 then acc else
+    let (r, c) := acc.getD key (#[], 0)
+    acc.insert key (if k == 0 then (r, c + w) else (r.push (k - 1, w), c))
+  for (k, b, i, j, v) in L.ents do
+    let us := (null[b]!).2
+    for r in [0:us.size] do
+      let u := us[r]!
+      acc := add acc (b, r, i) k (v * u[j]!)
+      if i != j then acc := add acc (b, r, j) k (v * u[i]!)
+  let mut rows : Array (SpRow × Rat) := #[]
+  for b in [0:L.sizes.size] do
+    for r in [0:(null[b]!).2.size] do
+      for i in [0:L.sizes[b]!] do
+        let (row, c) := acc.getD (b, r, i) (#[], 0)
+        rows := rows.push (SpRow.normalize row, -c)
+  let E ← Elimination.run L.m rows
+  -- the free parameters become `z`
+  let mut zOf : Array (Option Nat) := Array.replicate L.m none
+  let mut mz := 0
+  for v in [0:L.m] do
+    if E.value[v]!.isNone then
+      zOf := zOf.set! v (some mz)
+      mz := mz + 1
+  let toZ (row : SpRow) : SpRow := row.filterMap fun (w, a) => (zOf[w]!).map (·, a)
+  let y : Array (SpRow × Rat) := (Array.range L.m).map fun v =>
+    match E.value[v]! with
+    | none => (#[((zOf[v]!).getD 0, 1)], 0)
+    | some (row, c) => (toZ row, c)
+  -- keep the non-pivot indices of each block
+  let mut blocks : Array Nat := #[]
+  let mut sizes : Array Nat := #[]
+  let mut newPos : Array (Array (Option Nat)) := #[]
+  let mut newBlock : Array (Option Nat) := #[]
+  for b in [0:L.sizes.size] do
+    let piv := (null[b]!).1
+    let mut pos : Array (Option Nat) := #[]
+    let mut s := 0
+    for i in [0:L.sizes[b]!] do
+      if piv.contains i then pos := pos.push none
+      else
+        pos := pos.push (some s)
+        s := s + 1
+    newPos := newPos.push pos
+    if s > 0 then
+      newBlock := newBlock.push (some blocks.size)
+      blocks := blocks.push b
+      sizes := sizes.push s
+    else newBlock := newBlock.push none
+  let mut ents : Array LMIEntry := #[]
+  for (k, b, i, j, v) in L.ents do
+    let some b' := newBlock[b]! | continue
+    let some i' := newPos[b]![i]! | continue
+    let some j' := newPos[b]![j]! | continue
+    let (i', j') := (min i' j', max i' j')
+    if k == 0 then ents := ents.push (0, b', i', j', v)
+    else
+      let (row, c) := y[k - 1]!
+      if c != 0 then ents := ents.push (0, b', i', j', c * v)
+      for (w, a) in row do ents := ents.push (w + 1, b', i', j', a * v)
+  return { lmi := { sizes, m := mz, ents }, y, blocks }
+
+/-- Denominators for rounding a null-space basis. -/
+def faceDenominators : List Nat :=
+  (List.range 16).map (· + 1) ++ [18, 20, 24, 30, 32, 36, 48, 60, 64, 96, 128, 256]
+
+/-- How many times to reduce to a smaller face. -/
+def faceDepth : Nat := 3
+
+/-- `solveDirect`, then, if there was no interior, reduction to a face. -/
+def solveFace : Nat → LMI → Config → Outcome
+  | 0, L, cfg => (L.solveDirect cfg).1
+  | d + 1, L, cfg => Id.run do
+    let (o, y?) := L.solveDirect cfg
+    let some y := y? | return o
+    let sc := ratToFloat L.scaleFactor
+    let eig := (L.evalFloat sc y fZero).map Mat.symEigen
+    let lmax := eig.foldl (fun m (ev, _) => max m (vecMaxAbs ev)) fTiny
+    let nulls := eig.map fun (ev, V) => nullSpace ev V lmax
+    if nulls.all (·.1.isEmpty) then return o
+    -- a block that must be definite cannot be confined to a face
+    if cfg.definite.any fun b => !(nulls[b]!).1.isEmpty then return o
+    let mut last : Array (Array (Array Rat)) := #[]
+    for den in faceDenominators do
+      let rat : Array (Array Nat × Array (Array Rat)) := nulls.map fun (piv, rows) =>
+        (piv, (Array.range rows.size).map fun r => Id.run do
+          let row := rows[r]!
+          let mut u : Array Rat := #[]
+          for i in [0:row.size] do
+            u := u.push (if i == piv[r]! then 1 else if piv.contains i then 0
+              else roundAt den (row.get! i))
+          return u)
+      let us := rat.map (·.2)
+      if us == last then continue
+      last := us
+      let some F := L.restrict rat | continue
+      -- the first consistent rounding decides
+      let definite := cfg.definite.filterMap fun b => F.blocks.findIdx? (· == b)
+      if let .found s' := solveFace d F.lmi { cfg with definite } then
+        if let some s := L.check (F.lift s'.y) s'.denom then
+          if s.definite cfg.definite then return .found s
+      return o
+    return o
+
+/-- Decide `G(y) ⪰ 0` for some rational `y`. -/
+def solve (L : LMI) (cfg : Config := {}) : Outcome := solveFace faceDepth L cfg
 
 end LMI
 
