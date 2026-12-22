@@ -88,8 +88,8 @@ proof so it no longer depends on the numerical search at compile time:
 example (x : ℝ) : 0 ≤ x^2 + 1 := by sos?
 -- Try this:
 --   [apply] sos_witness
---     { sigmas := [([], { terms := [((1 : ℚ), CMvPolynomial.C (1 : ℚ)),
---                                   ((1 : ℚ), CMvPolynomial.X 0)] })] }
+--     { sigmas := [([], { terms := [((1 : ℚ), CMvPolynomial.X 0),
+--                                   ((1 : ℚ), CMvPolynomial.C (1 : ℚ))] })] }
 ```
 
 Witness terms are `(c, p)` pairs interpreted as `c · p²`, with
@@ -115,7 +115,7 @@ example : True := by
 
 Opting into the Positivstellensatz power refutation with
 `maxRefutationPower` closes it anyway — `by sos` negates the goal to
-`0 < -M`, searches for `-M = σ₀ + σ₁·(-M)`, and recovers the exact rational certificate,
+`0 < -M`, searches for `M = σ₀ + σ₁·(-M)`, and recovers the exact rational certificate,
 which lies on the boundary of the cone of PSD matrices, by facial reduction:
 
 ```lean
@@ -180,7 +180,7 @@ natively with `precompileModules`:
   `LDL.reconstruct` drops those terms.
 
 The certificate is then checked by `decide +kernel`, and the soundness
-lemmas reduce to `IsSumSq.nonneg` (Mathlib) once the goal has been
+lemmas reduce to `mul_self_nonneg` (Mathlib) once the goal has been
 transported through the `aeval` ring-hom on HexMvPoly's
 `CMvPolynomial n ℚ` compatibility façade.
 
@@ -219,12 +219,13 @@ general `hex-mv-poly-mathlib` correspondence package.
   certificate's `ε`.
   Infeasibility uses `target = −1`.
 
-- **Single fixed relaxation level by default.** Multiplier basis sizes
-  are set once from a degree bound `D = max(deg(target), maxᵢ deg(gᵢ))`:
-  the σ₀ basis is monomials up to `⌈D/2⌉`, and each σᵢ basis is monomials
-  up to `⌈max(0, D − deg(gᵢ))/2⌉`. The default search runs no hierarchy
-  walk that bumps the relaxation order on failure, so a goal needing a
-  higher order is left open.
+- **Bounded relaxation depth.** Multiplier bases are sized from a degree
+  bound `D = max(deg(target), maxᵢ deg(gᵢ), maxⱼ deg(pⱼ))`: the σ₀ basis is
+  monomials up to `⌈D/2⌉`, and each σ basis grows by one degree per extra
+  depth. The search deepens up to `maxDepth` (default `1`, so depths 0 and
+  1), trying single hypotheses before products of up to
+  `maxSubsetCardinality` of them; a goal needing more is left open unless
+  you raise these.
 
 - **Non-SOS non-negative polynomials, opt-in.** A polynomial that is
   non-negative but not a sum of squares (Motzkin
@@ -241,8 +242,8 @@ general `hex-mv-poly-mathlib` correspondence package.
 
 - **Search failure is not a soundness failure.** When the solver does not
   converge, when no rounding denominator validates, or when
-  LDLᵀ reconstruction can't close the certificate, `by sos` reports
-  "no certificate found" and leaves the goal open. The
+  LDLᵀ reconstruction can't close the certificate, `by sos` fails with
+  "search failed to find a certificate" and a per-route summary. The
   `Certificate.checks` predicate that closes the goal is
   `decide +kernel`-checked against `Certificate n` data, so a proof
   that goes through is independent of the floating-point solver.
@@ -310,7 +311,7 @@ The tactic runs three stages on a `by sos` goal:
 | `SOS.Mathlib.Reify` | Atom-collecting Lean-`Expr` walker → `ParsedGoal`. |
 | `SOS.Mathlib.Lift` | Lifting and refutation bridges for `ℕ`, `ℤ`, and `ℚ`. |
 | `SOS.Mathlib.Tactic` | `by sos`, `by sos?`, `by pure_sos`, and witness elaborators. |
-| `SOSTest.Examples` | Worked examples invoking the tactic; serves as the `lake test` driver. |
+| `SOSTest.Examples` | Worked examples invoking the tactic (`lake test` builds the whole `SOSTest` library). |
 | `SOSTest.Showcase` | Curated launch/demo examples that are also covered by `lake test`. |
 
 ## Dependencies

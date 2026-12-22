@@ -32,7 +32,7 @@ example (x y z : ℝ) :
 
 -- The *bare* Motzkin polynomial, with no multiplier supplied. Being
 -- non-negative but not SOS, it has no direct certificate; `maxRefutationPower`
--- opts into the Positivstellensatz power refutation: negate to `0 < -M`, find `-M = σ₀ + σ₁·(-M)`,
+-- opts into the Positivstellensatz power refutation: negate to `0 < -M`, find `M = σ₀ + σ₁·(-M)`,
 -- and recover the exact rational certificate by facial reduction. Off by
 -- default because each power is a family of growing-degree solves.
 example (x y : ℝ) :
