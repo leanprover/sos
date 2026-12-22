@@ -42,10 +42,39 @@ import SOS.RatLinAlg
 import SOS.RatSimplex
 import SOS.Symmetry
 import CSDP
+import SOS.Numeric.SDPText
 
 namespace SOS.Search
 
 open CPoly
+
+/-! ### Recording SDP problems (temporary)
+
+When the environment variable `SOS_RECORD_SDP` names a directory, every
+problem sent to CSDP is also written there in the `SOS.Numeric.SDPText`
+format. This feeds the benchmark comparing CSDP with the pure-Lean
+solver, and goes away with CSDP. -/
+
+/-- The data of a CSDP problem, 0-based. -/
+def csdpToData (p : CSDP.Problem) : SOS.Numeric.SDPData :=
+  let shapes := p.blockSizes.map fun s =>
+    if s < 0 then { n := (-s).toNatClampNeg, diag := true } else { n := s.toNatClampNeg }
+  let cEnts : Array SOS.Numeric.SDPEntry := p.c.map fun t =>
+    (none, t.block.toNat - 1, t.row.toNat - 1, t.col.toNat - 1, t.value)
+  let aEnts : Array SOS.Numeric.SDPEntry := p.a.map fun t =>
+    (some (t.constraint.toNat - 1), t.block.toNat - 1, t.row.toNat - 1, t.col.toNat - 1, t.value)
+  { shapes, m := p.b.size, a := ⟨p.b⟩, ents := cEnts ++ aEnts }
+
+private unsafe def solveRecordedImpl (p : CSDP.Problem) : CSDP.Solution :=
+  unsafeBaseIO do
+    if let some dir ← IO.getEnv "SOS_RECORD_SDP" then
+      let txt := (csdpToData p).toText
+      let _ ← (IO.FS.writeFile (System.FilePath.mk dir / s!"{hash txt}.sdp") txt).toBaseIO
+    return CSDP.solve p
+
+/-- `CSDP.solve`, recording the problem when asked to. -/
+@[implemented_by solveRecordedImpl]
+def solveRecorded (p : CSDP.Problem) : CSDP.Solution := CSDP.solve p
 
 variable {n : Nat}
 
@@ -1158,7 +1187,7 @@ private def tryReducedPureSdp (target : CMvPolynomial n Rat) (goal : Goal n)
     if cert.checks goal [] [] then return some cert else return none
   let mats := gramMats block.size param
   let problem := buildReducedProblem block.size mats
-  let sol := CSDP.solve problem
+  let sol := solveRecorded problem
   if sol.ret ∉ [0, 3] then
     return none
   let targetDenom : Rat := (polyDenom target : Rat)
@@ -1676,7 +1705,7 @@ private def tryReducedSchmudgenSdp (target : CMvPolynomial n Rat)
   let objScale : Float := if objMax > twoTo20 then twoTo20 / objMax else 1.0
   let problem : CSDP.Problem :=
     { problem with b := problem.b.map (· * objScale) }
-  let sol := CSDP.solve problem
+  let sol := solveRecorded problem
   if sol.ret ∉ [0, 3] then return none
   -- The matrix scaling above is uniform (a single power-of-two `scaleQ`
   -- on every entry), which preserves the feasible set and the argmin, so
@@ -1777,7 +1806,7 @@ private def tryOneSdp (target : CMvPolynomial n Rat)
   -- and rounds cleanly; we recover `X*` by `unscaleSolution`. See the
   -- "Pre-CSDP matrix conditioning" section above.
   let (problem, xShift) := conditionProblem problem
-  let sol := CSDP.solve problem
+  let sol := solveRecorded problem
   if sol.ret ∉ [0, 3] then
     return none
   let sol := unscaleSolution sol xShift
@@ -2104,7 +2133,7 @@ private def runStrictCore (p : CMvPolynomial n Rat)
     -- block of `sol.X`, so it scales with `X*` and `unscaleSolution`
     -- recovers it in the polynomial scale used to pick rational `ε`.
     let (problem, xShift) := conditionProblem problem
-    let sol := CSDP.solve problem
+    let sol := solveRecorded problem
     if sol.ret ∉ [0, 3] then continue
     let sol := unscaleSolution sol xShift
     let lambdaStar := readLambda sol lambdaBlockIdx

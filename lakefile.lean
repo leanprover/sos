@@ -28,3 +28,8 @@ lean_lib SOS
 
 @[test_driver]
 lean_lib SOSTest
+
+/-- Solver benchmarks: `lake exe sos-bench`. -/
+lean_exe «sos-bench» where
+  root := `Bench
+  srcDir := "bench"

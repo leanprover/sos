@@ -9,6 +9,7 @@ import SOSTest.Examples
 import SOSTest.Harrison
 import SOSTest.Issue50
 import SOSTest.Issue95
+import SOSTest.Numeric
 import SOSTest.Internal
 import SOSTest.RatSimplexTests
 import SOSTest.Showcase
