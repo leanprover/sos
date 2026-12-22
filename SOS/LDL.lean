@@ -89,6 +89,67 @@ def decompose (n : Nat) (Q : Array Rat) : Option LDLT := Id.run do
         L := L.set! (i * n + j) (numer / djAcc)
   return some { n := n, L := L, D := D }
 
+/-! ### Fraction-free LDLᵀ
+
+For a matrix whose entries share a moderate common denominator `s`, scale
+to the integer matrix `A = s Q` and eliminate without fractions
+(Bareiss): after `j` pivots every working entry is `pⱼ` times the
+corresponding Schur-complement entry, where `pⱼ` is the last nonzero
+pivot, so each update `(p A[i,k] − A[i,j] A[j,k]) / p'` divides exactly.
+No fraction is formed until the end, where `D[j] = p / (p' s)` and
+`L[i,j] = A[i,j] / p`. This is much faster than rational elimination,
+whose every operation normalises a fraction by a gcd.
+
+Zero pivots follow the same rule as `decompose`: the remaining column
+must vanish, and the step is skipped. -/
+
+/-- Largest common denominator (in bits) for which `decompose?` uses the
+fraction-free elimination. -/
+def fractionFreeMaxBits : Nat := 256
+
+/-- Fraction-free LDLᵀ of `Q` (upper-triangle storage) with all entries
+multiplied by `s` integral; `none` if `Q` is not PSD. -/
+def decomposeFF (n : Nat) (Q : Array Rat) (s : Nat) : Option LDLT := Id.run do
+  if Q.size ≠ upperSize n then return none
+  -- full symmetric integer matrix, row-major
+  let mut A : Array Int := Array.replicate (n * n) 0
+  for i in [0:n] do
+    for j in [i:n] do
+      let q := Q[upperIdx n i j]! * s
+      let v : Int := q.num / q.den
+      A := A.set! (i * n + j) v
+      A := A.set! (j * n + i) v
+  let mut L : Array Rat := Array.replicate (n * n) 0
+  let mut D : Array Rat := Array.replicate n 0
+  let mut prev : Int := 1
+  for j in [0:n] do
+    let p := A[j * n + j]!
+    L := L.set! (j * n + j) 1
+    if p < 0 then return none
+    if p == 0 then
+      for i in [j+1:n] do
+        if A[i * n + j]! != 0 then return none
+      continue
+    D := D.set! j ((p : Rat) / ((prev * s : Int) : Rat))
+    for i in [j+1:n] do
+      L := L.set! (i * n + j) ((A[i * n + j]! : Rat) / (p : Rat))
+    for i in [j+1:n] do
+      let aij := A[i * n + j]!
+      for k in [i:n] do
+        let v := (p * A[i * n + k]! - aij * A[j * n + k]!) / prev
+        A := A.set! (i * n + k) v
+        A := A.set! (k * n + i) v
+    prev := p
+  return some { n := n, L := L, D := D }
+
+/-- LDLᵀ of `Q`, fraction-free when the entries' common denominator is
+small and by rational elimination otherwise; `none` if `Q` is not PSD. -/
+def decompose? (n : Nat) (Q : Array Rat) : Option LDLT :=
+  let s := Q.foldl (fun acc q => Nat.lcm acc q.den) 1
+  if natBitsLDL s ≤ fractionFreeMaxBits then decomposeFF n Q s else decompose n Q
+where
+  natBitsLDL (k : Nat) : Nat := k.log2 + 1
+
 /-! ### Reconstruction: Gram matrix → list of weighted-square terms -/
 
 /-- Compute `Lᵀ · z`. The result has length `ldl.n`; element `i` is
@@ -119,7 +180,7 @@ def reconstruct {nVar : Nat} (n : Nat) (Q : Array Rat)
     Option (List (Rat × CMvPolynomial nVar Rat)) := Id.run do
   if Q.size ≠ upperSize n then return none
   if basis.size ≠ n then return none
-  let some ldl := decompose n Q | return none
+  let some ldl := decompose? n Q | return none
   let some w := transposeMulBasis ldl basis | return none
   let mut acc : Array (Rat × CMvPolynomial nVar Rat) := #[]
   for i in [0:n] do
