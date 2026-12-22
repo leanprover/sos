@@ -343,8 +343,7 @@ the augmented list is `≥ 0`, so the cone term `σ_cert ≥ 0` and the identity
 `−(−p)^i = σ_cert` force `(−p)^i ≤ 0` — but `−p > 0` gives `(−p)^i > 0`, a
 contradiction. Hence `0 ≤ p`.
 
-This is the `i ≥ 1` branch of Harrison's `REAL_NONLINEAR_PROVER` `tryall`
-loop: the form that closes genuinely non-SOS non-negative polynomials such
+This is the `i ≥ 1` case of the power refutation: the form that closes genuinely non-SOS non-negative polynomials such
 as Motzkin's. It is distinct from `sos_strict_product_sound` /
 `runClosedRefutation`, whose `i = 0` (`−1`) target proves the *stronger*
 `0 < p` and so cannot apply where `p` has a real zero (Motzkin vanishes at

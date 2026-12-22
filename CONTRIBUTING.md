@@ -16,7 +16,7 @@ lake test
 ## Pull Requests
 
 - Keep changes focused and include a regression example when fixing tactic behavior.
-- Prefer examples in `SOSTest/Examples.lean` for user-facing coverage, `SOSTest/Harrison.lean` for ports of Harrison examples, and `SOSTest/Internal.lean` for pure helper invariants.
+- Prefer examples in `SOSTest/Examples.lean` for user-facing coverage, `SOSTest/Classic.lean` for classic benchmark goals, and `SOSTest/Internal.lean` for pure helper invariants.
 - Avoid adding `sorry` or `axiom` to `SOS/`; CI checks for both.
 - Document known search limitations as comments near disabled examples rather than silently deleting them.
 

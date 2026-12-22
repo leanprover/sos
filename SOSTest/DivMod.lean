@@ -89,13 +89,13 @@ provable get only the unconditional facts. The omega-derived `0 < n`
 is local to the `by` block: it's used to discharge `Nat.mod_lt` /
 `Int.emod_lt_of_pos`, not added as a separate ℝ-cast hypothesis.
 
-Harrison's `sos.ml:1729` lands directly on the unconditional ℕ path
-(no positivity hypothesis needed). The remaining `:1726`, `:1727`,
-`:1730`, `:1731` examples need products of inequality constraints
+`n · (m / n) ≤ m` lands directly on the unconditional ℕ path (no
+positivity hypothesis needed). The four goals after the focused tests
+below need products of inequality constraints
 (e.g. `n · (m/n) ≥ 0` from `n ≥ 0 ∧ m/n ≥ 0`), from the preordering
 products or the refute branch. -/
 
--- sos.ml:1729 — `n · (m / n) ≤ m`. Holds unconditionally over ℕ:
+-- `n · (m / n) ≤ m`. Holds unconditionally over ℕ:
 -- `n · (m/n) = m - m%n ≤ m`. The unconditional witnesses (div/mod
 -- identity and `0 ≤ m%n`) give a direct Putinar cert.
 example : ∀ m n : ℕ, n * (m / n) ≤ m := by sos
@@ -121,16 +121,16 @@ example : ∀ m n : ℤ, n ≠ 0 → 0 ≤ m % n := by sos
 -- ℤ strict bound from `0 < n`: directly the `hgap` witness.
 example : ∀ m n : ℤ, 0 < n → m % n < n := by sos
 
--- sos.ml:1726 — `n ≠ 0 ⇒ 0 % n = 0`.
+-- `n ≠ 0 ⇒ 0 % n = 0`.
 example : ∀ n : ℕ, n ≠ 0 → 0 % n = 0 := by sos
 
--- sos.ml:1730 — `n ≠ 0 ⇒ 0 / n = 0`.
+-- `n ≠ 0 ⇒ 0 / n = 0`.
 example : ∀ n : ℕ, n ≠ 0 → 0 / n = 0 := by sos
 
--- sos.ml:1727 — `m < n ⇒ m / n = 0`: closes on the refute branch.
+-- `m < n ⇒ m / n = 0`: closes on the refute branch.
 example : ∀ m n : ℕ, m < n → m / n = 0 := by sos
 
--- sos.ml:1731 — `p ≠ 0 ∧ m ≤ n ⇒ m / p ≤ n / p`: closes on the refute branch.
+-- `p ≠ 0 ∧ m ≤ n ⇒ m / p ≤ n / p`: closes on the refute branch.
 example : ∀ m n p : ℕ, p ≠ 0 → m ≤ n → m / p ≤ n / p := by sos
 
 /-! ### Refute + equality cofactor (issue #54)

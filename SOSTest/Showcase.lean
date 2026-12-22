@@ -32,15 +32,14 @@ example (x y z : ℝ) :
 
 -- The *bare* Motzkin polynomial, with no multiplier supplied. Being
 -- non-negative but not SOS, it has no direct certificate; `maxRefutationPower`
--- opts into the Positivstellensatz power refutation (Harrison's
--- `REAL_NONLINEAR_PROVER`): negate to `0 < -M`, find `-M = σ₀ + σ₁·(-M)`,
+-- opts into the Positivstellensatz power refutation: negate to `0 < -M`, find `-M = σ₀ + σ₁·(-M)`,
 -- and recover the exact rational certificate by facial reduction. Off by
 -- default because each power is a family of growing-degree solves.
 example (x y : ℝ) :
     0 ≤ x^4*y^2 + x^2*y^4 + 1 - 3*x^2*y^2 := by
   sos (config := { maxRefutationPower := 1 })
 
--- Zeng et al., JSC vol 37 (2004), p83-99 (Harrison `sos.ml:1879`).
+-- Zeng et al., JSC vol 37 (2004), p83-99.
 example (x y z : ℝ) :
     0 ≤ x^4*y^4 - 2*x^5*y^3*z^2 + x^6*y^2*z^4
         + 2*x^2*y^3*z - 4*x^3*y^2*z^3 + 2*x^4*y*z^5
@@ -51,13 +50,12 @@ example (x y z : ℝ) :
 -- into ≤-pair via `le_antisymm` and each side trivialises.
 example : ∀ a b : ℕ, b ≠ 0 → a = b * (a / b) + a % b := by sos
 
--- A "slightly tedious lemma" Harrison highlights from his own workflow
--- (TPHOLs 2007 paper, p.11). The witness `(r-t)^2 + (1-t)(1+t)` uses
+-- A "slightly tedious lemma" from the classic sums-of-squares paper.
+-- The witness `(r-t)^2 + (1-t)(1+t)` uses
 -- the product of the two interval hypotheses.
 example (r t : ℝ) (_h1 : 0 ≤ t + 1) (_h2 : 0 ≤ 1 - t) :
     0 ≤ 1 + r^2 - 2*r*t := by sos
 
--- Natural witness `(x-1)(y-1) ≥ 0` -- a product of the two hypotheses
--- (Harrison `sos.ml:1654`).
+-- Natural witness `(x-1)(y-1) ≥ 0` -- a product of the two hypotheses.
 example (x y : ℝ) (_hx : 0 ≤ x - 1) (_hy : 0 ≤ y - 1) :
     0 ≤ x*y - (x + y - 1) := by sos

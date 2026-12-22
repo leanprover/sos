@@ -19,23 +19,18 @@ by Maksym Radziwill on 2026-05-18. Integer coefficients up to
 (`SOS.Search.runClosedRefutation`): a certificate
 `−1 = σ₀ + σ₁·(−p)` with `σ₀, σ₁` SOS, which proves the stronger
 `0 < p` (hence `0 ≤ p`) by contradiction — under `p ≤ 0` the RHS is
-`≥ 0`, contradicting `= −1`. This is exactly Harrison's HOL Light
-`REAL_SOS` mechanism (the `i = 0` branch of `REAL_NONLINEAR_PROVER`'s
-`tryall` loop, target `−pol⁰ = −1`), reached here through the
-multi-block reduced Schmüdgen encoder.
+`≥ 0`, contradicting `= −1`: the `i = 0` case of the power
+refutation, with target `−p⁰ = −1`.
 
 The `−1` target is what makes BBR tractable: it yields a
-well-conditioned reduced SDP whose float Gram rounds cleanly to a
-rational certificate. The earlier `p^{2k+1}` Artin form
-(`maxArtinExponent`) targets a far worse-conditioned SDP and does not
-close BBR at any depth/denominator we expose.
+well-conditioned matrix inequality whose numerical solution rounds
+cleanly to a rational certificate.
 
 The proof is fully kernel-checked — `#print axioms` shows only
 `propext`, `Classical.choice`, `Quot.sound` (no `native_decide`). The
 certificate's Gram pivots have large denominators, so it needs the
-upper end of the rounding schedule — which is just Harrison's
-`find_rounding` ceiling of `2^66`, the default, so plain `by sos`
-closes it with no config. -/
+upper end of the rounding schedule, whose default ceiling is `2^66`,
+so plain `by sos` closes it with no config. -/
 
 set_option maxHeartbeats 4000000 in
 example : ∀ x y : ℝ,

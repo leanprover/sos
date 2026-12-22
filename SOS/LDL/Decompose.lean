@@ -52,9 +52,8 @@ end LDLT
 /-- Compute the rational LDLᵀ decomposition of a symmetric matrix `Q`
 (upper-triangle flat form). Returns `none` if any pivot is strictly
 negative or if the matrix is not PSD. Zero pivots are accepted when
-the corresponding residual column is also zero — this is the
-"completing the square" convention from Harrison's HOL Light
-`Examples/sos.ml`, and lets us decompose rank-deficient PSD matrices
+the corresponding residual column is also zero (completing the
+square), which lets us decompose rank-deficient PSD matrices
 whose Gram lies on the boundary of the PSD cone (e.g. the unique SOS
 Gram of `(x + y)²`). When `D[j] = 0` we set `L[i, j] := 0` for
 `i > j`; `LDL.reconstruct` and `transposeMulBasis` already drop
