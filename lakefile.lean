@@ -29,7 +29,7 @@ those of `SOSNumeric`. -/
 @[default_target]
 lean_lib SOS where
   roots := #[`SOS.Mathlib]
-  globs := #[.one `SOS, .andSubmodules `SOS.Mathlib, .one `SOS.Engine, .one `SOS.Search,
+  globs := #[.one `SOS, .andSubmodules `SOS.Mathlib, .one `SOS.Engine, .one `SOS.Search, .submodules `SOS.Search,
     .one `SOS.Gram, .one `SOS.LDL, .one `SOS.Certificate, .one `SOS.Core, .one `SOS.EqElim,
     .one `SOS.Polynomial, .one `SOS.Raw, .one `SOS.RatSimplex,
     .one `SOS.Symmetry]

@@ -107,58 +107,53 @@ def Result.check {n : Nat} (problem : Problem n) (result : Result n) : Bool :=
       cert.checks .infeasible gs ps
   | _, _ => false
 
-/-- Run the complete search policy for a reified problem. This owns all
-fallback choices so the Mathlib tactic frontend only reifies, invokes the
-engine, rechecks the result, and constructs the corresponding proof. -/
-def solve {n : Nat} (cfg : SOS.Config) (problem : Problem n) :
+/-- The search options of a configuration. -/
+def searchOptions (cfg : SOS.Config) : SOS.Search.Options :=
+  { maxRoundingDenomLog2 := cfg.maxRoundingDenomLog2, maxDepth := cfg.maxDepth,
+    basisStrategy := cfg.basisStrategy, maxSubsetCardinality := cfg.maxSubsetCardinality }
+
+/-- Run the complete search policy for a reified problem, recording every
+matrix inequality tried in `log`. This owns all fallback choices so the
+Mathlib tactic frontend only reifies, invokes the engine, rechecks the
+result, and constructs the corresponding proof. -/
+def solveWith {n : Nat} (cfg : SOS.Config) (log : SOS.Search.Log) (problem : Problem n) :
     IO (Option (Result n)) := do
+  let opts := searchOptions cfg
   match problem with
   | .closed p gs ps =>
-      let goal : Goal n := .closed p
-      if let some cert ← SOS.Search.runSearch goal gs ps
-          (maxRoundingDenomLog2 := cfg.maxRoundingDenomLog2)
-          (maxDepth := cfg.maxDepth)
-          (basisStrategy := cfg.basisStrategy)
-          (maxSubsetCardinality := cfg.maxSubsetCardinality) then
+      if let some cert ← SOS.Search.runSearch opts log (.closed p) gs ps then
         return some (.closed cert)
+      -- with hypotheses, a refutation of `−p ≥ 0` rarely succeeds where the
+      -- direct search failed, and costs as much again
       if gs.isEmpty && ps.isEmpty then
-        if let some cert ← SOS.Search.runClosedRefutation p gs ps
-            (maxRoundingDenomLog2 := cfg.maxRoundingDenomLog2)
-            (maxDepth := cfg.maxDepth)
-            (basisStrategy := cfg.basisStrategy)
-            (maxSubsetCardinality := cfg.maxSubsetCardinality) then
+        if let some cert ← SOS.Search.runClosedRefutation opts log p gs ps then
           return some (.closedRefutation cert)
-        if cfg.maxRefutationPower != 0 then
-          if let some (exponent, cert) ← SOS.Search.runNonnegRefutation p gs ps
-              (maxPower := cfg.maxRefutationPower)
-              (maxRoundingDenomLog2 := cfg.maxRoundingDenomLog2)
-              (maxDepth := cfg.maxDepth)
-              (basisStrategy := cfg.basisStrategy)
-              (maxSubsetCardinality := cfg.maxSubsetCardinality) then
-            return some (.nonnegRefutation exponent cert)
+      if cfg.maxRefutationPower != 0 then
+        if let some (exponent, cert) ←
+            SOS.Search.runNonnegRefutation opts log p gs ps cfg.maxRefutationPower then
+          return some (.nonnegRefutation exponent cert)
       return none
   | .strict p gs strictIdxs ps =>
-      if let some result ← SOS.Search.runStrict p gs ps
-          (maxRoundingDenomLog2 := cfg.maxRoundingDenomLog2)
-          (maxDepth := cfg.maxDepth)
-          (basisStrategy := cfg.basisStrategy)
-          (maxSubsetCardinality := cfg.maxSubsetCardinality) then
-        return some (.strict result.ε result.hε result.cert)
-      if let some result ← SOS.Search.runStrictProduct p gs strictIdxs ps
-          (maxRoundingDenomLog2 := cfg.maxRoundingDenomLog2)
-          (maxDepth := cfg.maxDepth)
-          (basisStrategy := cfg.basisStrategy)
-          (maxSubsetCardinality := cfg.maxSubsetCardinality) then
-        return some (.strictProduct result.strictGs result.exponent result.cert)
+      if let some r ← SOS.Search.runStrict opts log p gs ps then
+        return some (.strict r.ε r.hε r.cert)
+      if let some r ← SOS.Search.runStrictProduct opts log p gs strictIdxs ps then
+        return some (.strictProduct r.strictGs r.exponent r.cert)
       return none
   | .infeasible gs ps =>
-      if let some cert ← SOS.Search.runSearch .infeasible gs ps
-          (maxRoundingDenomLog2 := cfg.maxRoundingDenomLog2)
-          (maxDepth := cfg.maxDepth)
-          (basisStrategy := cfg.basisStrategy)
-          (maxSubsetCardinality := cfg.maxSubsetCardinality) then
+      if let some cert ← SOS.Search.runSearch opts log .infeasible gs ps then
         return some (.infeasible cert)
       return none
+
+/-- `solveWith`, returning the attempt log as well. -/
+def solveLogged {n : Nat} (cfg : SOS.Config) (problem : Problem n) :
+    IO (Option (Result n) × Array SOS.Search.Attempt) := do
+  let log ← IO.mkRef #[]
+  let r ← solveWith cfg log problem
+  return (r, ← log.get)
+
+/-- Run the complete search policy for a reified problem. -/
+def solve {n : Nat} (cfg : SOS.Config) (problem : Problem n) : IO (Option (Result n)) :=
+  return (← solveLogged cfg problem).1
 
 end Engine
 

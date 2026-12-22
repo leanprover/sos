@@ -11,30 +11,38 @@ zero-order block, which killed the Lean process. `sos` must return, here
 with an ordinary "search failed" error.
 
 The goals come from the Zulip discussion of `x ^ 2 + y ^ 2 = 0 ↔ x = 0 ∧ y = 0`.
-The forward direction is out of reach for the current search: it needs the
-refutation `x > 0 ⊢ -(x ^ 2) = -1 · x ^ 2`, and the power-refutation route
-(`maxRefutationPower`) does not thread equality hypotheses.
+By default the forward direction fails: it needs a power refutation, such as
+`−x² = −1 · x²` against `x² = 0` for `x ≤ 0`, which is off by default. The
+failure message lists what each route tried. With `maxRefutationPower := 2`
+all four goals close (see the end of this file).
 -/
 
-/-- error: sos: search failed to find a certificate -/
+/-- error: sos: search failed to find a certificate
+  closed: depths 0–1: the coefficient equations have no solution -/
 #guard_msgs in
 example (x : ℝ) (h : x ^ 2 = 0) : x = 0 := by sos
 
-/-- error: sos: search failed to find a certificate -/
+/-- error: sos: search failed to find a certificate
+  closed: depths 0–1: the coefficient equations have no solution -/
 #guard_msgs in
 example (x : ℝ) (h : x ^ 2 ≤ 0) : x = 0 := by sos
 
-/-- error: sos: search failed to find a certificate -/
+/-- error: sos: search failed to find a certificate
+  closed: depths 0–1: the coefficient equations have no solution -/
 #guard_msgs in
 example (x : ℝ) (h : x ^ 2 = 0) : x ≤ 0 := by sos
 
-/-- error: sos: search failed to find a certificate -/
+/-- error: sos: search failed to find a certificate
+  closed: depths 0–1: the coefficient equations have no solution -/
 #guard_msgs in
 example (x y : ℝ) (h : x ^ 2 + y ^ 2 = 0) : x = 0 := by sos
 
--- A false goal with no hypotheses: the basis is empty, so the SDP has a
--- single zero-order block (BLAS `dgemm` with `M = 0` used to exit).
-/-- error: sos: search failed to find a certificate -/
+-- A false goal with no hypotheses: the basis is empty, so the problem has
+-- a single zero-order block.
+/-- error: sos: search failed to find a certificate
+  closed: depths 0–1: the coefficient equations have no solution
+  refutation: depths 0–1: the matrix inequality has no solution of moderate size
+  refutation, wider bounds: depths 0–1: the matrix inequality has no solution of moderate size -/
 #guard_msgs in
 example (x : ℝ) : x = 0 := by sos
 
@@ -49,3 +57,11 @@ example (x y : ℝ) (h : x ^ 2 + y ^ 2 = 0) : x ^ 2 = 0 := by sos
 example (x y : ℝ) (h : x ^ 2 + y ^ 2 = 0) : x ^ 2 = 0 ∧ y ^ 2 = 0 := by sos
 example (x : ℝ) (h : x ^ 2 ≤ 0) : x ^ 2 = 0 := by sos
 example (x y : ℝ) (hx : x = 0) (hy : y = 0) : x ^ 2 + y ^ 2 = 0 := by sos
+
+/-! The same goals, with the power refutation enabled. -/
+
+example (x : ℝ) (h : x ^ 2 = 0) : x ≤ 0 := by sos (config := { maxRefutationPower := 2 })
+example (x : ℝ) (h : x ^ 2 = 0) : x = 0 := by sos (config := { maxRefutationPower := 2 })
+example (x : ℝ) (h : x ^ 2 ≤ 0) : x = 0 := by sos (config := { maxRefutationPower := 2 })
+example (x y : ℝ) (h : x ^ 2 + y ^ 2 = 0) : x = 0 := by
+  sos (config := { maxRefutationPower := 2 })

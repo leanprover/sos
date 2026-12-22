@@ -11,13 +11,7 @@ disjunctive conclusions, `abs`, division, integer/natural arithmetic,
 or Boolean combinations are out of the supported fragment and not
 ported here.
 
-Cases that close are listed inline. Cases marked `FIXME` were verified
-by hand-running each through `by sos` in isolation (including with
-`maxDepth ∈ {0, 1, 2}`); they're within the supported fragment but
-don't yet produce a certificate post-Newton-polytope pruning (#23).
-Diagnoses are kept beside each FIXME — the residual failures are
-about rounding, preordering / Schmüdgen-style encodings, or the
-cofactor-LP recession on equality-hypothesis goals.
+All cases in the supported fragment close.
 -/
 import SOS
 
@@ -49,13 +43,9 @@ example (x z : ℝ) :
     0 ≤ 4096 * (x^4 + x^2 + z^6 - 3*x^2*z^2) + 729 := by
   sos (config := { maxDepth := 2 })
 
--- FIXME sos.ml:1805 — 2-variable degree-6 with linear `30*x*y` and
--- constants. Dense attempt misses on rounding. Newton pruning (#23)
--- doesn't fire — sparsity gate (`4·|support| ≥ C(n+D, D)`) skips
--- the target: 7 support monomials against a 10-monomial dense σ₀
--- basis. Confirmed failing through `maxDepth := 2`.
--- example (x y : ℝ) :
---     0 ≤ 120*x^2 - 63*x^4 + 10*x^6 + 30*x*y - 120*y^2 + 120*y^4 + 31 := by sos
+-- sos.ml:1805 — 2-variable degree-6 with a linear `30*x*y` term and constants.
+example (x y : ℝ) :
+    0 ≤ 120*x^2 - 63*x^4 + 10*x^6 + 30*x*y - 120*y^2 + 120*y^4 + 31 := by sos
 
 -- sos.ml:1809 — 3-variable degree-6
 example (x y z : ℝ) :
@@ -71,19 +61,14 @@ example (x y z : ℝ) :
 example (x y z : ℝ) :
     0 ≤ x^4 + y^4 + z^4 - 4*x*y*z + x + y + z + 3 := by sos
 
--- FIXME sos.ml:1829 — 100·sum-of-squares − 588. The unsubtracted form
--- is trivially SOS; subtracting 588 forces the search to find a
--- non-trivial decomposition that survives rounding. Confirmed failing
--- through `maxDepth := 2`.
--- example (x : ℝ) :
---     0 ≤ 100*((2*x - 2)^2 + (x^3 - 8*x - 2)^2) - 588 := by sos
+-- sos.ml:1829 — 100·(sum of squares) − 588: needs a non-trivial decomposition.
+example (x : ℝ) :
+    0 ≤ 100*((2*x - 2)^2 + (x^3 - 8*x - 2)^2) - 588 := by sos
 
--- FIXME sos.ml:1832 — Rearranged form of 1805, fails for the same
--- reason: not sparse enough for Newton pruning to fire, dense rounding
--- misses. Confirmed failing through `maxDepth := 2`.
--- example (x y : ℝ) :
---     0 ≤ x^2*(120 - 63*x^2 + 10*x^4) + 30*x*y
---         + 30*y^2*(4*y^2 - 4) + 31 := by sos
+-- sos.ml:1832 — Rearranged form of 1805.
+example (x y : ℝ) :
+    0 ≤ x^2*(120 - 63*x^2 + 10*x^4) + 30*x*y
+        + 30*y^2*(4*y^2 - 4) + 31 := by sos
 
 /-! ### Hard univariate `PURE_SOS` examples -/
 
@@ -170,37 +155,26 @@ example (x y z : ℝ) (_hx : 0 ≤ x) (_hy : 0 ≤ y) (_hz : 0 ≤ z)
     (_hs : x + y + z - 3 ≤ 0) :
     0 ≤ x*y + x*z + y*z - 3*x*y*z := by sos
 
--- FIXME sos.ml:1682 — interval `[2,4]³` Schur. The preordering
--- enumeration from issue #38 is in place: 6 linear constraints produce
--- 6 singleton + 15 pair σ-blocks (triples and above are degree-filtered).
--- The SDP solves but rounding doesn't validate at any depth ≤ 1 with
--- the default denominator schedule. Probably needs targeted denominator
--- tuning or a smaller `maxSubsetCardinality` to recover. Left as FIXME.
--- example (x y z : ℝ)
---     (_hx1 : 0 ≤ x - 2) (_hx2 : 0 ≤ 4 - x)
---     (_hy1 : 0 ≤ y - 2) (_hy2 : 0 ≤ 4 - y)
---     (_hz1 : 0 ≤ z - 2) (_hz2 : 0 ≤ 4 - z) :
---     0 ≤ 2*(x*z + x*y + y*z) - (x^2 + y^2 + z^2) := by sos
+-- sos.ml:1682 — interval `[2,4]³` Schur, via the preordering products.
+example (x y z : ℝ)
+    (_hx1 : 0 ≤ x - 2) (_hx2 : 0 ≤ 4 - x)
+    (_hy1 : 0 ≤ y - 2) (_hy2 : 0 ≤ 4 - y)
+    (_hz1 : 0 ≤ z - 2) (_hz2 : 0 ≤ 4 - z) :
+    0 ≤ 2*(x*z + x*y + y*z) - (x^2 + y^2 + z^2) := by sos
 
--- FIXME sos.ml:1672 — dodecahedral, intervals to `125841/50000`. Same
--- shape as 1682; same residual rounding issue under issue #38's
--- preordering enumeration.
--- example (x y z : ℝ)
---     (_hx1 : 0 ≤ x - 2) (_hx2 : 0 ≤ 125841/50000 - x)
---     (_hy1 : 0 ≤ y - 2) (_hy2 : 0 ≤ 125841/50000 - y)
---     (_hz1 : 0 ≤ z - 2) (_hz2 : 0 ≤ 125841/50000 - z) :
---     0 ≤ 2*(x*z + x*y + y*z) - (x^2 + y^2 + z^2) := by sos
+-- sos.ml:1672 — dodecahedral, intervals to `125841/50000`.
+example (x y z : ℝ)
+    (_hx1 : 0 ≤ x - 2) (_hx2 : 0 ≤ 125841/50000 - x)
+    (_hy1 : 0 ≤ y - 2) (_hy2 : 0 ≤ 125841/50000 - y)
+    (_hz1 : 0 ≤ z - 2) (_hz2 : 0 ≤ 125841/50000 - z) :
+    0 ≤ 2*(x*z + x*y + y*z) - (x^2 + y^2 + z^2) := by sos
 
--- FIXME sos.ml:1690 — sharp `≥ 12` bound on the same interval.
--- Harrison reports needing depth 12 with his Schmüdgen encoding;
--- our preordering machinery from issue #38 is in place but the depth
--- cap plus per-attempt cost makes the full sweep impractical at default
--- settings.
--- example (x y z : ℝ)
---     (_hx1 : 0 ≤ x - 2) (_hx2 : 0 ≤ 4 - x)
---     (_hy1 : 0 ≤ y - 2) (_hy2 : 0 ≤ 4 - y)
---     (_hz1 : 0 ≤ z - 2) (_hz2 : 0 ≤ 4 - z) :
---     0 ≤ 2*(x*z + x*y + y*z) - (x^2 + y^2 + z^2) - 12 := by sos
+-- sos.ml:1690 — sharp `≥ 12` bound on the `[2,4]³` interval.
+example (x y z : ℝ)
+    (_hx1 : 0 ≤ x - 2) (_hx2 : 0 ≤ 4 - x)
+    (_hy1 : 0 ≤ y - 2) (_hy2 : 0 ≤ 4 - y)
+    (_hz1 : 0 ≤ z - 2) (_hz2 : 0 ≤ 4 - z) :
+    0 ≤ 2*(x*z + x*y + y*z) - (x^2 + y^2 + z^2) - 12 := by sos
 
 /-! ### Equality-hypothesis ports
 

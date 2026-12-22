@@ -252,6 +252,28 @@ example (x : ℝ) (_h : 0 < x) : 0 < x^2 := by
     { sigmas := [([1], { terms := [((1 : ℚ), CMvPolynomial.C (1 : ℚ))] })] }
     with exponent := 2
 
+-- Refutation certificates for `0 ≤ p` replay with `with refutation := i`:
+-- a certificate of `−(−p)^i` against the hypotheses and `−p ≥ 0` (for
+-- `i = 0`, of `−1`). Here `−1 = x² + 1 · (−x² − 1)`, using `−p` as
+-- hypothesis `0`.
+example (x : ℝ) : 0 ≤ x^2 + 1 := by
+  sos_witness
+    { sigmas := [([], { terms := [((1 : ℚ), CMvPolynomial.X 0)] }),
+                 ([0], { terms := [((1 : ℚ), CMvPolynomial.C (1 : ℚ))] })] }
+    with refutation := 0
+
+-- `i = 2`: `−(−x²)² = x² · (−x²)`.
+example (x : ℝ) : 0 ≤ x^2 := by
+  sos_witness
+    { sigmas := [([0], { terms := [((1 : ℚ), CMvPolynomial.X 0)] })] }
+    with refutation := 2
+
+-- `sos?` prints that form for the refutation routes (Motzkin's polynomial
+-- needs `maxRefutationPower`; the certificate itself is long).
+#guard_msgs (drop info) in
+example (x y : ℝ) : 0 ≤ x^4*y^2 + x^2*y^4 + 1 - 3*x^2*y^2 := by
+  sos? (config := { maxRefutationPower := 2 })
+
 -- For equality goals the suggestion includes `eqCofs := …`.
 /-- info: Try this:
   [apply] sos_witness { sigmas := [([], { terms := [] })], eqCofs := [CMvPolynomial.C (1 : ℚ)] }
