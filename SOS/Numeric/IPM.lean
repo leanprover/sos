@@ -49,6 +49,12 @@ def ipmPrimalFeasTol : Float := 1e-7
 def ipmInteriorFeasTol : Float := 1e-6
 def ipmThree : Float := 3
 def predictorBisections : Nat := 3
+def ipmShortStep : Float := 0.1
+def ipmRecenter : Float := 0.5
+/-- A ray's objective must be at least this fraction of the product of
+norms that bounds it, so that rounding noise near an optimum of `0` is
+not taken for a ray. -/
+def ipmRayCos : Float := 1e-6
 def ipmFour : Float := 4
 
 /-! ### Options and results -/
@@ -265,6 +271,7 @@ def solveSDP (P : SDP) (cfg : IPMConfig := {}) : IPMResult := Id.run do
     { status := .failed, y, X, Z, pobj := fZero, dobj := fZero, err := Float.inf, iters := 0 }
   let mut bestIt := 0
   let mut errHist : Array Float := #[]
+  let mut lastStep := fOne
   let w := cfg.watch
   for it in [0:cfg.maxIter] do
     let some Zinv := Z.inverse? | break
@@ -295,10 +302,12 @@ def solveSDP (P : SDP) (cfg : IPMConfig := {}) : IPMResult := Id.run do
       if pinf < ipmPrimalFeasTol && pobj - vecNorm rp * (fOne + vecNorm y) > s then
         return stop .primalObjAbove
     if let some eps := w.dualRay then
-      if dobj < fZero && ((P.applyAt y).sub Z).normF ≤ eps * (-dobj) then
+      if -dobj > ipmRayCos * normA * vecNorm y &&
+          ((P.applyAt y).sub Z).normF ≤ eps * (-dobj) then
         return stop .dualRay
     if let some eps := w.primalRay then
-      if pobj > fZero && vecNorm AX ≤ eps * pobj then return stop .primalRay
+      if pobj > ipmRayCos * normC * X.normF && vecNorm AX ≤ eps * pobj then
+        return stop .primalRay
     if let some τ := w.primalInterior then
       if pinf < ipmInteriorFeasTol then
         if let some t := X.interiorMargin? τ then return stop (.primalInterior t)
@@ -320,7 +329,9 @@ def solveSDP (P : SDP) (cfg : IPMConfig := {}) : IPMResult := Id.run do
     let ad := min fOne (Z.maxStep dZa predictorBisections)
     let muAff := (X.axpy ap dXa).inner (Z.axpy ad dZa) / N
     let ratio := if mu > fZero then max fZero (min fOne (muAff / mu)) else fZero
-    let sigma := ratio * ratio * ratio
+    -- after a short step, centre harder to regain room to move
+    let sigma := if lastStep < ipmShortStep then max ipmRecenter (ratio * ratio * ratio)
+      else ratio * ratio * ratio
     -- corrector
     let R := BMat.mul3 dXa dZa Zinv
     let (dy, dX, dZ) := direction P L X Zinv F AZinv AXFZ (sigma * mu) (some R)
@@ -329,6 +340,7 @@ def solveSDP (P : SDP) (cfg : IPMConfig := {}) : IPMResult := Id.run do
     let ap := min fOne (ipmStepFrac * apMax)
     let ad := min fOne (ipmStepFrac * adMax)
     if max ap ad < ipmMinStep then break
+    lastStep := min ap ad
     X := X.axpy ap dX
     y := vecAxpy y ad dy
     Z := Z.axpy ad dZ
