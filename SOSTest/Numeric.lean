@@ -86,6 +86,18 @@ def infeasible (o : LMI.Outcome) : Bool := match o with | .infeasible _ => true 
 #guard infeasible (lmiInfeasible.solve { onePhase := false })
 #guard found ((lmiKernel 4).solve { onePhase := false })
 
+/-- `lmiKernel 4` beside the `1 × 1` blocks `y`, `y/2 − 1` and `0`, with
+`y` a new parameter: kernel form, with scalar blocks merged into the
+diagonal storage ahead of the phase-1 slack. Feasible for `y ≥ 2`. -/
+def lmiKernelScalars : LMI :=
+  let L := lmiKernel 4
+  let y := L.m + 1
+  { sizes := L.sizes ++ #[1, 1, 1], m := L.m + 1,
+    ents := L.ents ++ #[(y, 1, 0, 0, 1), (y, 2, 0, 0, 1/2), (0, 2, 0, 0, -1)] }
+
+#guard found (lmiKernelScalars.solve { onePhase := false })
+#guard found lmiKernelScalars.solve
+
 /-! ### Fraction-free LDLᵀ agrees with rational elimination -/
 
 def ldlCases : List (Nat × Array Rat) :=

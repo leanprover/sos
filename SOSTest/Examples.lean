@@ -272,6 +272,14 @@ example (x : ℝ) : 0 ≤ x^2 := by
 example (x y : ℝ) : 0 ≤ x^4*y^2 + x^2*y^4 + 1 - 3*x^2*y^2 := by
   sos? (config := { maxRefutationPower := 2 })
 
+-- The witness keywords are not reserved: they stay usable as names.
+example (ε : ℝ) (exponent refutation : ℕ) : ε = ε ∧ exponent + refutation = refutation + exponent :=
+  ⟨rfl, Nat.add_comm _ _⟩
+
+-- With hypotheses σ₀ keeps its constant monomial even when the target has
+-- no constant term: here `x² − x = (x − 1)² + 1 · (x − 1)`.
+example (x : ℝ) (_h : 1 ≤ x) : 0 ≤ x^2 - x := by sos
+
 -- For equality goals the suggestion includes `eqCofs := …`.
 /-- info: Try this:
   [apply] sos_witness { sigmas := [([], { terms := [] })], eqCofs := [CMvPolynomial.C (1 : ℚ)] }

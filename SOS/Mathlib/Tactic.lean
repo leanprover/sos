@@ -567,15 +567,15 @@ syntax (name := sosTactic) "sos" Lean.Parser.Tactic.optConfig : tactic
 syntax (name := sosTryTactic) "sos?" Lean.Parser.Tactic.optConfig : tactic
 syntax (name := pureSosTactic) "pure_sos" Lean.Parser.Tactic.optConfig : tactic
 syntax (name := sosWitnessTactic)
-  "sos_witness " term ("with" "ε" ":=" term)? : tactic
+  "sos_witness " term ("with" &"ε" ":=" term)? : tactic
 syntax (name := sosWitnessExpTactic)
-  "sos_witness " term "with" "exponent" ":=" num : tactic
+  "sos_witness " term "with" &"exponent" ":=" num : tactic
 /-- `sos_witness <cert> with refutation := i` replays a refutation
 certificate for a closed goal `0 ≤ p`: a certificate of `−(−p)^i` against
 the hypotheses together with `−p ≥ 0` (for `i = 0`, of `−1`, which proves
 the stronger `0 < p`). This is the form `sos?` prints for these routes. -/
 syntax (name := sosWitnessRefTactic)
-  "sos_witness " term "with" "refutation" ":=" num : tactic
+  "sos_witness " term "with" &"refutation" ":=" num : tactic
 
 /-- Build a `SOS.Certificate n` Expr from a runtime `Certificate n`,
 quoted via `SOS.Poly.decompile` so each square round-trips through
@@ -923,7 +923,8 @@ private def runSosWithLift (cfg : Config) (suggest? : Option Syntax)
           if refute then SOS.Lift.refuteToReal else SOS.Lift.liftToReal
           parseAndSearchAll shallow suggest? tag
           return
-        catch _ => st.restore
+        -- also drop the suggestions of the abandoned attempt
+        catch _ => st.restore (restoreInfo := true)
     try
       SOS.Lift.liftToReal
       parseAndSearchAll cfg suggest? tag
@@ -935,7 +936,7 @@ private def runSosWithLift (cfg : Config) (suggest? : Option Syntax)
       -- successful refute. If refute also fails, its exception
       -- propagates and the user sees the second-stage error.
       trace[sos.lift] "direct path failed; trying refute: {direct.toMessageData}"
-      st.restore
+      st.restore (restoreInfo := true)
       SOS.Lift.refuteToReal
       parseAndSearchAll cfg suggest? tag
   else
@@ -1035,7 +1036,7 @@ private partial def runSosBoolAux (cfg : Config) (suggest? : Option Syntax)
       runSosBoolAux cfg suggest? tag
     catch leftEx =>
       trace[sos.lift] "Or.inl failed; trying Or.inr: {leftEx.toMessageData}"
-      st.restore
+      st.restore (restoreInfo := true)
       let mv ← getMainGoal
       let rMV ← splitOrGoal mv (side := true)
       setGoals [rMV]
@@ -1076,9 +1077,10 @@ elab_rules : tactic
     runPureSos cfg
 
 elab_rules : tactic
-  | `(tactic| sos?%$tk $cfg:optConfig) => do
+  | `(tactic| sos? $cfg:optConfig) => do
     let cfg ← elabConfig cfg
-    runSosBool cfg (some tk) "sos?"
+    -- the suggestion replaces the whole tactic, configuration included
+    runSosBool cfg (some (← getRef)) "sos?"
 
 /-- Shared body of `sos_witness` (with and without the `with ε := …`
 suffix). Elaborates the certificate, dispatches on the parsed goal

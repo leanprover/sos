@@ -69,7 +69,8 @@ private def feasibilityCore (opts : Options) (log : Log) (route : String)
       if let some cert := tryConstantProductCertificate target gs ps goal extraDeg maxCard then
         return some cert
       let basisDeg := halfCeil σ₀Deg + extraDeg
-      for strat in basisStrategies target opts.basisStrategy pruneAllowed basisDeg do
+      for strat in basisStrategies target opts.basisStrategy pruneAllowed basisDeg
+          (gs.isEmpty && ps.isEmpty) do
         let G := shape target gs ps extraDeg strat maxCard symmetries
         match ← attempt log route extraDeg maxCard strat G goal gs ps cfg with
         | .found cert _ => return some cert
