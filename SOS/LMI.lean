@@ -520,7 +520,8 @@ def solve (L : LMI) (cfg : Config := {}) : Outcome := Id.run do
       let w : Watch := { primalObjAbove := some (-fThreeQuarters),
                          dualObjBelow := some (-fOne - phase1Infeasible) }
       let r := solveSDP P (ipm w (tol := phase1Tol))
-      let s := r.X.diag.get! 0
+      -- the slack is the last block (`1 × 1` blocks share the diagonal storage)
+      let s := P.read r.X L.sizes.size 0 0
       let t := fOne - s
       (r, t, recoverY L K P r.X sc t)
     | none =>
@@ -541,10 +542,11 @@ def solve (L : LMI) (cfg : Config := {}) : Outcome := Id.run do
     | .stopped .primalObjAbove => K?.isNone
     | .stopped .dualObjBelow => K?.isSome
     | _ => false
-  if infeasStop then return .infeasible false
+  -- image form bounds `y` by a box, so its verdicts hold only up to size
+  if infeasStop then return .infeasible K?.isNone
   let u := max phase1InfeasTol (phase1ErrFactor * r1.err)
   let failed := match r1.status with | .failed => true | _ => false
-  if !interiorStop && t < -u then return .infeasible false
+  if !interiorStop && t < -u then return .infeasible K?.isNone
   if failed && !interiorStop && u ≥ roundGate then return .failed
   let interior := interiorStop || t > u
   -- phase 2
