@@ -48,6 +48,10 @@ structure DenseCons where
   /-- `(k, start, stop)`: entries `start ..< stop` belong to constraint `k`;
   sorted by `k`, each `k` at most once -/
   ranges : Array (Nat × Nat × Nat)
+  /-- the constraint of each entry -/
+  con : Array Nat
+  /-- `col * n + row` for each entry: the position of its transpose -/
+  posT : Array Nat
   deriving Inhabited
 
 /-- The constraint matrices restricted to the diagonal block. -/
@@ -122,8 +126,8 @@ def symmetrize (A : BMat) : BMat := { A with dense := A.dense.map Mat.symmetrize
 
 /-- Largest `α` with `X + α dX` positive definite, given that `X` is, as
 by `Mat.maxStep` (so `Mat.unblockedStep` if a full step is safe). -/
-def maxStep (X dX : BMat) : Float :=
-  (X.dense.zip dX.dense).foldl (fun a (x, d) => min a (x.maxStep d))
+def maxStep (X dX : BMat) (bisections : Nat := Mat.stepBisections) : Float :=
+  (X.dense.zip dX.dense).foldl (fun a (x, d) => min a (x.maxStep d bisections))
     (vecMaxStep X.diag dX.diag)
 
 end BMat
@@ -178,7 +182,8 @@ def build (shapes : Array BlockShape) (m : Nat) (a : FloatArray)
   let dcons := (denseSizes.zip dEnts).map fun (n, es) =>
     let es := es.qsort (fun x y => x.1 < y.1)
     { n := n, row := es.map (·.2.1), col := es.map (·.2.2.1),
-      val := ⟨es.map (·.2.2.2)⟩, ranges := keyRanges (es.map (·.1)) : DenseCons }
+      val := ⟨es.map (·.2.2.2)⟩, ranges := keyRanges (es.map (·.1)),
+      con := es.map (·.1), posT := es.map (fun e => e.2.2.1 * n + e.2.1) : DenseCons }
   let gSorted := gEnts.qsort (fun x y => x.1 < y.1)
   let mut byPos : Array (Array Nat) := Array.replicate diagSize #[]
   for e in [0:gSorted.size] do

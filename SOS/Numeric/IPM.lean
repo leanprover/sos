@@ -38,6 +38,8 @@ def ipmTol : Float := 1e-9
 def ipmStepFrac : Float := 0.95
 def ipmMinStep : Float := 1e-10
 def ipmNearOptimal : Float := 1e-5
+/-- Below this error, stop once five iterations fail to halve it. -/
+def ipmSlowProgress : Float := 1e-6
 def ipmRegStart : Float := 1e-14
 def ipmRegGrowth : Float := 100
 def ipmRegTiny : Float := 1e-300
@@ -46,6 +48,7 @@ def ipmDualFeasTol : Float := 1e-10
 def ipmPrimalFeasTol : Float := 1e-7
 def ipmInteriorFeasTol : Float := 1e-6
 def ipmThree : Float := 3
+def predictorBisections : Nat := 3
 def ipmFour : Float := 4
 
 /-! ### Options and results -/
@@ -171,14 +174,8 @@ def schur (P : SDP) (X Zinv : BMat) : Mat := Id.run do
             let coef := v * Zb.data.get! (r * n + row)
             if coef != fZero then
               W := axpy coef Xb.data (c * n) W (row * n) n
-      -- M[k,l] += Σ_{(p,q,v) ∈ Aₗ} v W[q,p], for l ≥ k
-      for rj in [ri:dc.ranges.size] do
-        let (l, s', e') := dc.ranges[rj]!
-        let mut acc := fZero
-        for t in [s':e'] do
-          acc := acc + dc.val.get! t * W.get! (dc.col[t]! * n + dc.row[t]!)
-        let p := k * m + l
-        M := M.set! p (M.get! p + acc)
+      -- M[k,l] += Σ_{(p,q,v) ∈ Aₗ} v W[q,p], for l ≥ k: the entries from `s` on
+      M := gatherScatter dc.val dc.con dc.posT W s dc.con.size M (k * m)
   -- diagonal block
   let gc := P.gcons
   for pos in [0:gc.byPos.size] do
@@ -267,6 +264,7 @@ def solveSDP (P : SDP) (cfg : IPMConfig := {}) : IPMResult := Id.run do
   let mut best : IPMResult :=
     { status := .failed, y, X, Z, pobj := fZero, dobj := fZero, err := Float.inf, iters := 0 }
   let mut bestIt := 0
+  let mut errHist : Array Float := #[]
   let w := cfg.watch
   for it in [0:cfg.maxIter] do
     let some Zinv := Z.inverse? | break
@@ -288,6 +286,7 @@ def solveSDP (P : SDP) (cfg : IPMConfig := {}) : IPMResult := Id.run do
     if err < best.err then
       best := here
       bestIt := it
+    errHist := errHist.push err
     -- watched events
     let stop (e : Event) : IPMResult := { here with status := .stopped e }
     if let some s := w.dualObjBelow then
@@ -308,6 +307,7 @@ def solveSDP (P : SDP) (cfg : IPMConfig := {}) : IPMResult := Id.run do
     if err < cfg.tol then return { here with status := .converged }
     -- stalls
     if it > bestIt + 15 then break
+    if it ≥ 5 && best.err < ipmSlowProgress && err > fHalf * errHist[it - 5]! then break
     if best.err < ipmNearOptimal && (it > bestIt + 4 || err > ipmInitScale * best.err) then break
     -- Newton system
     let some L := factorSchur (schur P X Zinv) | break
@@ -315,8 +315,9 @@ def solveSDP (P : SDP) (cfg : IPMConfig := {}) : IPMResult := Id.run do
     let AXFZ := P.applyA (BMat.mul3 X F Zinv)
     -- predictor
     let (_, dXa, dZa) := direction P L X Zinv F AZinv AXFZ fZero none
-    let ap := min fOne (X.maxStep dXa)
-    let ad := min fOne (Z.maxStep dZa)
+    -- the predictor's steps only estimate the achievable centring
+    let ap := min fOne (X.maxStep dXa predictorBisections)
+    let ad := min fOne (Z.maxStep dZa predictorBisections)
     let muAff := (X.axpy ap dXa).inner (Z.axpy ad dZa) / N
     let ratio := if mu > fZero then max fZero (min fOne (muAff / mu)) else fZero
     let sigma := ratio * ratio * ratio

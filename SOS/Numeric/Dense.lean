@@ -180,6 +180,30 @@ def axpy (alpha : Float) (x : FloatArray) (ix : Nat) (y : FloatArray) (iy len : 
       y := y.set! (iy + k) (y.get! (iy + k) + alpha * x.get! (ix + k))
     return y
 
+/-! ### Sparse gather -/
+
+/-- Loop of `gatherScatter`. -/
+def gatherScatterLoop (val : FloatArray) (key pos : Array Nat) (W : FloatArray) (e : Nat)
+    (he : e ≤ val.size ∧ e ≤ key.size ∧ e ≤ pos.size) (off : Nat)
+    (t : Nat) (out : FloatArray) : FloatArray :=
+  if h : t < e then
+    let p := pos[t]'(by omega)
+    let q := off + key[t]'(by omega)
+    let w := if hp : p < W.size then W[p] else fZero
+    let out := if hq : q < out.size then out.set q (out[q] + val[t]'(by omega) * w) hq
+      else out
+    gatherScatterLoop val key pos W e he off (t + 1) out
+  else out
+termination_by e - t
+
+/-- `out[off + key[t]] += val[t] * W[pos[t]]` for `t ∈ [s, e)`. Out-of-range
+positions read as zero and out-of-range targets are skipped. -/
+def gatherScatter (val : FloatArray) (key pos : Array Nat) (W : FloatArray) (s e : Nat)
+    (out : FloatArray) (off : Nat) : FloatArray :=
+  if he : e ≤ val.size ∧ e ≤ key.size ∧ e ≤ pos.size then
+    gatherScatterLoop val key pos W e he off s out
+  else out
+
 /-! ### Vectors -/
 
 /-- A vector of `n` copies of `v`. -/
@@ -374,8 +398,10 @@ def cholInverse (L : Mat) : Mat := Id.run do
       d := d.set! (q * n + p) v
   return ⟨n, d⟩
 
-/-- Number of bisection steps when a full step leaves the cone. -/
-def stepBisections : Nat := 12
+/-- Number of bisection steps when a full step leaves the cone: the step
+taken is shortened by a fixed fraction anyway, so a resolution of `1/64`
+is plenty. -/
+def stepBisections : Nat := 6
 
 /-- Returned by the step-length routines when a full step stays inside
 the cone. -/
@@ -384,11 +410,11 @@ def unblockedStep : Float := 2
 /-- The largest `α ∈ [0, 1]` (up to bisection accuracy) such that
 `X + α dX` is positive definite, given that `X` is; `unblockedStep` if
 `X + dX` is positive definite. -/
-def maxStep (X dX : Mat) : Float := Id.run do
+def maxStep (X dX : Mat) (bisections : Nat := stepBisections) : Float := Id.run do
   if isPosDef (X.add dX) then return unblockedStep
   let mut lo := fZero
   let mut hi := fOne
-  for _ in [0:stepBisections] do
+  for _ in [0:bisections] do
     let mid := fHalf * (lo + hi)
     if isPosDef (X.axpyM mid dX) then lo := mid else hi := mid
   -- Very short steps: keep halving until something positive works.
