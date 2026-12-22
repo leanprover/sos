@@ -40,6 +40,9 @@ jobs:
       - name: Build SOS
         run: lake build SOS
 
+      - name: Build the benchmark executable
+        run: lake build sos-bench
+
       - name: Run tests
         run: lake test
 

@@ -537,8 +537,9 @@ near the relative interior of the feasible set. -/
 def solveDirect (L : LMI) (cfg : Config := {}) : Outcome × Option FloatArray := Id.run do
   if L.m == 0 then
     match L.check #[] with
-    | some s => return (.found s, none)
-    | none => return (.infeasible false, none)
+    | some s => if s.definite cfg.definite then return (.found s, none)
+    | none => pure ()
+    return (.infeasible false, none)
   let scR := L.scaleFactor
   let sc := ratToFloat scR
   let dens := cfg.denominators
@@ -585,7 +586,8 @@ def solveDirect (L : LMI) (cfg : Config := {}) : Outcome × Option FloatArray :=
       let w : Watch := { primalObjAbove := some (-fThreeQuarters),
                          dualObjBelow := some (-fOne - phase1Infeasible) }
       let r := solveSDP P (ipm w (tol := phase1Tol))
-      let s := r.X.diag.get! 0
+      -- the slack is the last block (`1 × 1` blocks share the diagonal storage)
+      let s := P.read r.X L.sizes.size 0 0
       let t := fOne - s
       (r, t, recoverY L K P r.X sc t)
     | none =>
@@ -606,10 +608,11 @@ def solveDirect (L : LMI) (cfg : Config := {}) : Outcome × Option FloatArray :=
     | .stopped .primalObjAbove => K?.isNone
     | .stopped .dualObjBelow => K?.isSome
     | _ => false
-  if infeasStop then return (.infeasible false, none)
+  -- image form bounds `y` by a box, so its verdicts hold only up to size
+  if infeasStop then return (.infeasible K?.isNone, none)
   let u := max phase1InfeasTol (phase1ErrFactor * r1.err)
   let failed := match r1.status with | .failed => true | _ => false
-  if !interiorStop && t < -u then return (.infeasible false, none)
+  if !interiorStop && t < -u then return (.infeasible K?.isNone, none)
   if failed && !interiorStop && u ≥ roundGate then return (.failed, some y1)
   let interior := interiorStop || t > u
   -- phase 2
@@ -768,6 +771,10 @@ def restrict (L : LMI) (null : Array (Array Nat × Array (Array Rat))) : Option 
 def faceDenominators : List Nat :=
   (List.range 16).map (· + 1) ++ [18, 20, 24, 30, 32, 36, 48, 60, 64, 96, 128, 256]
 
+/-- How many consistent roundings of a null space to try at each level. A
+rounding can be consistent and still cut out a face with no PSD point. -/
+def faceTries : Nat := 2
+
 /-- How many times to reduce to a smaller face. -/
 def faceDepth : Nat := 3
 
@@ -785,7 +792,9 @@ def solveFace : Nat → LMI → Config → Outcome
     -- a block that must be definite cannot be confined to a face
     if cfg.definite.any fun b => !(nulls[b]!).1.isEmpty then return o
     let mut last : Array (Array (Array Rat)) := #[]
+    let mut tries := 0
     for den in faceDenominators do
+      if tries ≥ faceTries then break
       let rat : Array (Array Nat × Array (Array Rat)) := nulls.map fun (piv, rows) =>
         (piv, (Array.range rows.size).map fun r => Id.run do
           let row := rows[r]!
@@ -798,12 +807,11 @@ def solveFace : Nat → LMI → Config → Outcome
       if us == last then continue
       last := us
       let some F := L.restrict rat | continue
-      -- the first consistent rounding decides
+      tries := tries + 1
       let definite := cfg.definite.filterMap fun b => F.blocks.findIdx? (· == b)
       if let .found s' := solveFace d F.lmi { cfg with definite } then
         if let some s := L.check (F.lift s'.y) s'.denom then
           if s.definite cfg.definite then return .found s
-      return o
     return o
 
 /-- Decide `G(y) ⪰ 0` for some rational `y`. -/
