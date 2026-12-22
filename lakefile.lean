@@ -8,23 +8,31 @@ package sos where
   license := "Apache-2.0"
   leanOptions := #[⟨`autoImplicit, false⟩]
 
-require CSDP from git
-  "https://github.com/leanprover/csdp-ffi" @
-    "d2aeceae58075f02b03ab34c9d6466e01f4a951a"
-
 require mathlib from git
   "https://github.com/leanprover-community/mathlib4.git" @ "v4.37.1"
 
 require HexMvPoly from git
   "https://github.com/leanprover/hex-mv-poly.git" @ "v0.16.0"
 
--- We don't set `precompileModules := true` on SOS itself: the FFI
--- (`@[extern]` declarations) lives in `CSDP.Basic`, which has
--- `precompileModules := true` upstream. Setting it here too triggers a
--- runtime-linker failure on Linux during sos's own dynlib loading
--- (libLake_shared.so isn't on LD_LIBRARY_PATH at compile time).
+/-- The numerical layer: the interior-point solver and the matrix
+inequalities built on it. It depends on nothing outside core, and is
+precompiled so that the solver runs as native code inside the
+elaborator. -/
+lean_lib SOSNumeric where
+  roots := #[`SOS.LMI]
+  globs := #[.one `SOS.LMI, .submodules `SOS.Numeric, .one `SOS.LDL.Decompose]
+  precompileModules := true
+
+/-- Everything else: the search, the certificate checker and the Mathlib
+front end. The modules are listed, since a root `SOS` would also claim
+those of `SOSNumeric`. -/
 @[default_target]
-lean_lib SOS
+lean_lib SOS where
+  roots := #[`SOS.Mathlib]
+  globs := #[.one `SOS, .andSubmodules `SOS.Mathlib, .one `SOS.Engine, .one `SOS.Search,
+    .one `SOS.Gram, .one `SOS.LDL, .one `SOS.Certificate, .one `SOS.Core, .one `SOS.EqElim,
+    .one `SOS.Polynomial, .one `SOS.Raw, .one `SOS.RatSimplex,
+    .one `SOS.Symmetry]
 
 @[test_driver]
 lean_lib SOSTest

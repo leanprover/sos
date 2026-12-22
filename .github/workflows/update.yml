@@ -21,11 +21,6 @@ jobs:
         with:
           fetch-depth: 2   # need HEAD~1 to detect a lean-toolchain bump below
 
-      - name: Install BLAS / LAPACK
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y liblapack-dev libblas-dev gfortran
-
       - name: Update Lean and dependencies
         id: update
         uses: leanprover-community/lean-update@main

@@ -5,11 +5,10 @@ Released under Apache 2.0 license as described in the file LICENSE.
 import SOS
 
 /-!
-Regression tests for issue #95. On each goal below `sos` used to hand CSDP
-a problem with an empty constraint row (`0 = bᵢ`) or a zero-order block, and
-CSDP called `exit()`, killing the Lean process. csdp-ffi's `CSDP.solve` now
-removes or rejects those inputs, so `sos` returns: here, with an ordinary
-"search failed" error.
+Regression tests for issue #95. On each goal below `sos` used to hand the
+numerical solver a problem with an empty constraint row (`0 = bᵢ`) or a
+zero-order block, which killed the Lean process. `sos` must return, here
+with an ordinary "search failed" error.
 
 The goals come from the Zulip discussion of `x ^ 2 + y ^ 2 = 0 ↔ x = 0 ∧ y = 0`.
 The forward direction is out of reach for the current search: it needs the

@@ -5,13 +5,12 @@ Released under Apache 2.0 license as described in the file LICENSE.
 Benchmarks for the floating-point SDP solver.
 
     lake exe sos-bench kernels [n ...]   time the dense kernels
-    lake exe sos-bench corpus DIR        solve every `.sdp` file in DIR with
-                                         the pure-Lean solver and with CSDP
+    lake exe sos-bench corpus DIR        solve every `.sdp` file in DIR
     lake exe sos-bench one FILE REPS     solve one problem repeatedly
 -/
 import SOS.Numeric.SDPText
 import SOS.Numeric.IPM
-import CSDP
+import Std.Data.HashMap
 
 open SOS.Numeric
 
@@ -46,17 +45,6 @@ def kernels (sizes : List Nat) : IO Unit := do
 
 /-! ### Corpus -/
 
-def toCSDP (d : SDPData) : CSDP.Problem :=
-  { blockSizes := d.shapes.map fun s => if s.diag then -(Int32.ofNat s.n) else Int32.ofNat s.n
-    b := d.a.data
-    c := d.ents.filterMap fun (k?, b, i, j, v) =>
-      if k?.isNone then
-        some (CSDP.Triple.mk (b + 1).toUInt32 (i + 1).toUInt32 (j + 1).toUInt32 v)
-      else none
-    a := d.ents.filterMap fun (k?, b, i, j, v) => k?.map fun k =>
-      CSDP.ConstraintTriple.mk (k + 1).toUInt32 (b + 1).toUInt32 (i + 1).toUInt32
-        (j + 1).toUInt32 v }
-
 def ourVerdict (r : IPMResult) : String :=
   match r.status with
   | .converged | .nearOptimal => "opt"
@@ -64,41 +52,21 @@ def ourVerdict (r : IPMResult) : String :=
   | .stopped .primalRay => "dinf"
   | _ => "fail"
 
-def csdpVerdict (ret : Nat) : String :=
-  match ret with
-  | 0 | 3 => "opt"
-  | 1 => "pinf"
-  | 2 => "dinf"
-  | _ => "fail"
-
 def corpus (dir : System.FilePath) : IO Unit := do
   let files ← dir.readDir
   let files := (files.map (·.path)).filter (·.extension == some "sdp") |>.qsort (·.toString < ·.toString)
-  let mut agree := 0
-  let mut tOurs := 0.0
-  let mut tCsdp := 0.0
-  let mut slower := 0
-  let mut rows : Array String := #[]
+  let mut total := 0.0
+  let mut counts : Std.HashMap String Nat := {}
   for f in files do
-    let txt ← IO.FS.readFile f
-    let d ← match SDPData.ofText txt with
-      | .ok d => pure d
-      | .error e => throw (IO.userError s!"{f}: {e}")
+    let d ← IO.ofExcept (SDPData.ofText (← IO.FS.readFile f))
     let P := d.toSDP
     let cfg : IPMConfig := { watch := { dualRay := some 1e-8, primalRay := some 1e-8 } }
-    let (r, t1) ← timeIt fun _ => solveSDP P cfg
-    let (s, t2) ← timeIt fun _ => CSDP.solve (toCSDP d)
-    let v1 := ourVerdict r
-    let v2 := csdpVerdict s.ret
-    if v1 == v2 then agree := agree + 1
-    tOurs := tOurs + t1
-    tCsdp := tCsdp + t2
-    if t1 > t2 then slower := slower + 1
-    let obj := if v1 == "opt" && v2 == "opt" then
-      s!"{(r.dobj - s.dobj).abs / (1 + s.dobj.abs)}" else "-"
-    rows := rows.push s!"{f.fileName.getD ""}\tm={d.m}\tdim={P.totalDim}\tours={v1}/{r.iters}it/{t1}ms\tcsdp={v2}({s.ret})/{t2}ms\tobjdiff={obj}"
-  for r in rows do IO.println r
-  IO.println s!"problems {files.size}, same verdict {agree}, ours {tOurs} ms, csdp {tCsdp} ms, ours slower on {slower}"
+    let (r, t) ← timeIt fun _ => solveSDP P cfg
+    let v := ourVerdict r
+    counts := counts.insert v (counts.getD v 0 + 1)
+    total := total + t
+    IO.println s!"{f.fileName.getD ""}\tm={d.m}\tdim={P.totalDim}\t{v}\t{r.iters}it\t{t}ms\tdobj={r.dobj}"
+  IO.println s!"problems {files.size}, {total} ms, verdicts {counts.toList}"
 
 /-- Solve one problem `reps` times (for profiling). -/
 def one (f : System.FilePath) (reps : Nat) : IO Unit := do

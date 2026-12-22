@@ -35,7 +35,7 @@ example (x y z : ℝ) :
 -- opts into the Positivstellensatz power refutation (Harrison's
 -- `REAL_NONLINEAR_PROVER`): negate to `0 < -M`, find `-M = σ₀ + σ₁·(-M)`,
 -- and recover the exact rational certificate by facial reduction. Off by
--- default because each power is a family of growing-degree CSDP solves.
+-- default because each power is a family of growing-degree solves.
 example (x y : ℝ) :
     0 ≤ x^4*y^2 + x^2*y^4 + 1 - 3*x^2*y^2 := by
   sos (config := { maxRefutationPower := 1 })

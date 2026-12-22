@@ -1,7 +1,5 @@
 name: CI
 
-# Linux-only. Cross-platform native packaging is tested by `csdp-ffi` itself.
-
 on:
   push:
     branches: [main]
@@ -13,16 +11,17 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  linux:
-    name: Linux (Ubuntu)
-    runs-on: ubuntu-latest
+  build:
+    name: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # the solver uses floating point; pinned `sos?` outputs in the tests
+        # check that both platforms find the same certificates
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install BLAS / LAPACK
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y liblapack-dev libblas-dev gfortran
 
       - name: Install elan
         shell: bash
@@ -35,16 +34,14 @@ jobs:
       - name: Fetch Mathlib cache
         run: lake exe cache get
 
-      - name: Check CSDP native dependencies
-        run: |
-          cd .lake/packages/CSDP
-          lake script run checkNativeDeps
-
       - name: Check Mathlib import boundary
         run: scripts/check_mathlib_boundary.sh
 
       - name: Build SOS
         run: lake build SOS
+
+      - name: Build the benchmark executable
+        run: lake build sos-bench
 
       - name: Run tests
         run: lake test
