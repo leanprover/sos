@@ -20,6 +20,10 @@ namespace SOS
 
 open Lean Elab Tactic Meta
 
+/-- `set_option trace.sos true` lists every matrix inequality the search
+tries, with its outcome and time. -/
+initialize registerTraceClass `sos
+
 /-- Elaborator for `(config := …)` clauses on `sos`/`sos?`. -/
 declare_config_elab elabConfig Config
 
@@ -563,9 +567,15 @@ syntax (name := sosTactic) "sos" Lean.Parser.Tactic.optConfig : tactic
 syntax (name := sosTryTactic) "sos?" Lean.Parser.Tactic.optConfig : tactic
 syntax (name := pureSosTactic) "pure_sos" Lean.Parser.Tactic.optConfig : tactic
 syntax (name := sosWitnessTactic)
-  "sos_witness " term ("with" "ε" ":=" term)? : tactic
+  "sos_witness " term ("with" &"ε" ":=" term)? : tactic
 syntax (name := sosWitnessExpTactic)
-  "sos_witness " term "with" "exponent" ":=" num : tactic
+  "sos_witness " term "with" &"exponent" ":=" num : tactic
+/-- `sos_witness <cert> with refutation := i` replays a refutation
+certificate for a closed goal `0 ≤ p`: a certificate of `−(−p)^i` against
+the hypotheses together with `−p ≥ 0` (for `i = 0`, of `−1`, which proves
+the stronger `0 < p`). This is the form `sos?` prints for these routes. -/
+syntax (name := sosWitnessRefTactic)
+  "sos_witness " term "with" &"refutation" ":=" num : tactic
 
 /-- Build a `SOS.Certificate n` Expr from a runtime `Certificate n`,
 quoted via `SOS.Poly.decompile` so each square round-trips through
@@ -774,14 +784,28 @@ private def runSosTactic (parsed : SOS.Reify.ParsedGoal) (cfg : Config)
       pure (.strict p.tree.toCMv gsCMv strictIdxs psCMv)
     | .infeasible =>
       pure (.infeasible gsCMv psCMv)
-  let some result ← (SOS.Engine.solve cfg problem : IO _) |
+  let (result?, log) ← (SOS.Engine.solveLogged cfg problem : IO _)
+  for a in log do
+    trace[sos] "{a.route}, depth {a.depth}, products of {a.card}, \
+      {if a.pruned then "pruned" else "dense"} basis: blocks {a.sizes}, \
+      {a.params} parameters: {a.outcome} ({a.ms} ms)"
+  let some result := result? |
     let route := match parsed.shape with
       | .closed => "a certificate"
       | .strict => "a strict-positivity certificate"
       | .infeasible => "an infeasibility certificate"
-    throwError "{tag}: search failed to find {route}"
+    let lines := SOS.Search.summarize log
+    let detail := String.join (lines.toList.map (s!"\n  " ++ ·))
+    throwError "{tag}: search failed to find {route}{detail}"
   unless result.check problem do
     throwError "{tag}: internal error: search returned an invalid certificate"
+  let suggestRefutation (decompiled : DecompiledCertificate n) (power : Nat) :
+      TacticM Unit := do
+    if let some tk := suggest? then
+      let certText := formatDecompiledCertificate decompiled
+      let sugg : Lean.Meta.Tactic.TryThis.Suggestion :=
+        { suggestion := .string s!"sos_witness {certText} with refutation := {power}" }
+      Lean.Meta.Tactic.TryThis.addSuggestion tk sugg
   match result with
   | .closed cert =>
     withFoundCert cert .closed none
@@ -792,10 +816,14 @@ private def runSosTactic (parsed : SOS.Reify.ParsedGoal) (cfg : Config)
     let hεProof ← buildStrictHεProof εE
     withFoundCert cert (.strict εE hεProof) (some epsilon)
   | .closedRefutation cert =>
-    let certE ← certExprOfDecompiled n (decompileCertificate cert)
+    let decompiled := decompileCertificate cert
+    suggestRefutation decompiled 0
+    let certE ← certExprOfDecompiled n decompiled
     closeSosClosedRefutation parsed certE
   | .nonnegRefutation power cert =>
-    let certE ← certExprOfDecompiled n (decompileCertificate cert)
+    let decompiled := decompileCertificate cert
+    suggestRefutation decompiled power
+    let certE ← certExprOfDecompiled n decompiled
     closeSosNonnegRefutation parsed certE power
   | .strictProduct _ power cert =>
     let decompiled := decompileCertificate cert
@@ -887,6 +915,17 @@ private def runSosWithLift (cfg : Config) (suggest? : Option Syntax)
     -- Putinar-certifiable; the refute branch only earns its keep on
     -- discreteness-dependent goals.
     let st ← saveState
+    -- Both routes at depth 0 first: a goal the refute branch closes
+    -- cheaply should not wait for a deep, failing direct search.
+    if cfg.maxDepth > 0 then
+      let shallow := { cfg with maxDepth := 0 }
+      for refute in [false, true] do
+        try
+          if refute then SOS.Lift.refuteToReal else SOS.Lift.liftToReal
+          parseAndSearchAll shallow suggest? tag
+          return
+        -- also drop the suggestions of the abandoned attempt
+        catch _ => st.restore (restoreInfo := true)
     try
       SOS.Lift.liftToReal
       parseAndSearchAll cfg suggest? tag
@@ -898,7 +937,7 @@ private def runSosWithLift (cfg : Config) (suggest? : Option Syntax)
       -- successful refute. If refute also fails, its exception
       -- propagates and the user sees the second-stage error.
       trace[sos.lift] "direct path failed; trying refute: {direct.toMessageData}"
-      st.restore
+      st.restore (restoreInfo := true)
       SOS.Lift.refuteToReal
       parseAndSearchAll cfg suggest? tag
   else
@@ -998,7 +1037,7 @@ private partial def runSosBoolAux (cfg : Config) (suggest? : Option Syntax)
       runSosBoolAux cfg suggest? tag
     catch leftEx =>
       trace[sos.lift] "Or.inl failed; trying Or.inr: {leftEx.toMessageData}"
-      st.restore
+      st.restore (restoreInfo := true)
       let mv ← getMainGoal
       let rMV ← splitOrGoal mv (side := true)
       setGoals [rMV]
@@ -1039,9 +1078,10 @@ elab_rules : tactic
     runPureSos cfg
 
 elab_rules : tactic
-  | `(tactic| sos?%$tk $cfg:optConfig) => do
+  | `(tactic| sos? $cfg:optConfig) => do
     let cfg ← elabConfig cfg
-    runSosBool cfg (some tk) "sos?"
+    -- the suggestion replaces the whole tactic, configuration included
+    runSosBool cfg (some (← getRef)) "sos?"
 
 /-- Shared body of `sos_witness` (with and without the `with ε := …`
 suffix). Elaborates the certificate, dispatches on the parsed goal
@@ -1088,11 +1128,29 @@ private def runSosWitnessStrictProduct (cert : Term) (expN : Nat) :
   let certE ← instantiateMVars certE
   closeSosStrictProduct parsed certE expN
 
+/-- Shared body of `sos_witness <cert> with refutation := <i>`. -/
+private def runSosWitnessRefutation (cert : Term) (power : Nat) :
+    TacticM Unit := do
+  let some parsed ← SOS.Reify.parseGoalAtomic |
+    throwError "sos_witness: goal not in supported fragment"
+  unless parsed.shape matches .closed do
+    throwError
+      "sos_witness: `with refutation := <nat>` is only valid on `0 ≤ p` goals"
+  let n := parsed.atoms.size
+  let certTy ← mkAppOptM ``SOS.Certificate #[some (Lean.mkNatLit n)]
+  let certE ← Term.elabTermEnsuringType cert certTy
+  Term.synthesizeSyntheticMVarsNoPostponing
+  let certE ← instantiateMVars certE
+  if power == 0 then closeSosClosedRefutation parsed certE
+  else closeSosNonnegRefutation parsed certE power
+
 elab_rules : tactic
   | `(tactic| sos_witness $cert:term) => runSosWitness cert none
   | `(tactic| sos_witness $cert:term with ε := $eps:term) =>
       runSosWitness cert (some eps)
   | `(tactic| sos_witness $cert:term with exponent := $expN:num) =>
       runSosWitnessStrictProduct cert expN.getNat
+  | `(tactic| sos_witness $cert:term with refutation := $i:num) =>
+      runSosWitnessRefutation cert i.getNat
 
 end SOS

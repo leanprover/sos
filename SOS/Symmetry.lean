@@ -93,6 +93,49 @@ def detectSymmetries (target : CMvPolynomial n Rat)
       out := out.push π
   return out
 
+/-- Variable permutations worth testing: the whole symmetric group for
+at most `maxSymmetryArity` variables; otherwise the adjacent
+transpositions, the rotation and the reversal (their orbits are those of
+the subgroup they generate, which is all the search uses). -/
+def candidatePermutations (n : Nat) : Array (Array Nat) :=
+  if n ≤ maxSymmetryArity then allPermutations n
+  else Id.run do
+    let mut out : Array (Array Nat) := #[]
+    for i in [0:n - 1] do
+      out := out.push (((Array.range n).set! i (i + 1)).set! (i + 1) i)
+    out := out.push ((Array.range n).map fun i => (i + 1) % n)
+    out := out.push ((Array.range n).map fun i => n - 1 - i)
+    return out
+
+/-- The symmetries of a problem: variable permutations `π` fixing
+`target`, permuting the inequality hypotheses `gs` (returned as `τ`,
+with `π · gs[i] = gs[τ[i]]`), and mapping each equality hypothesis to an
+equality hypothesis up to sign. -/
+def problemSymmetries (target : CMvPolynomial n Rat)
+    (gs ps : List (CMvPolynomial n Rat)) : Array (Array Nat × Array Nat) := Id.run do
+  let gsA := gs.toArray
+  let mut out : Array (Array Nat × Array Nat) := #[]
+  for π in candidatePermutations n do
+    if π == Array.range n then continue
+    if applyVarPerm π target != target then continue
+    if !ps.all (fun p => let q := applyVarPerm π p; ps.any (fun r => r == q || r == -q)) then
+      continue
+    -- match each `π · gᵢ` with an unused equal hypothesis
+    let mut τ : Array Nat := #[]
+    let mut used : Array Bool := Array.replicate gsA.size false
+    let mut ok := true
+    for g in gsA do
+      let h := applyVarPerm π g
+      match (List.range gsA.size).find? (fun j => !used[j]! && gsA[j]! == h) with
+      | some j =>
+        τ := τ.push j
+        used := used.set! j true
+      | none =>
+        ok := false
+        break
+    if ok then out := out.push (π, τ)
+  return out
+
 /-! ### Lifting a variable permutation to the σ₀ basis -/
 
 /-- Lift a variable permutation `π` to a permutation `π̂` on the σ₀

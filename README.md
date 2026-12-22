@@ -127,6 +127,22 @@ This is off by default because each power is a family of
 growing-degree solves whose required degree is not known in
 advance; see [Scope and limits](#scope-and-limits).
 
+On these refutation routes `by sos?` suggests
+`sos_witness <cert> with refutation := i`, a certificate of `−(−p)^i`
+against the hypotheses together with `−p ≥ 0` (for `i = 0`, of `−1`).
+
+When the search fails, the error lists what happened on each route at
+each depth, for example
+
+```
+sos: search failed to find a certificate
+  closed: depths 0–1: the coefficient equations have no solution
+  refutation: depths 0–1: the matrix inequality has no solution of moderate size
+```
+
+and `set_option trace.sos true` prints every attempt, with its block
+sizes, number of parameters, outcome and time.
+
 The soundness lemmas reduce to `IsSumSq.nonneg` (Mathlib) once the
 goal has been transported through the `aeval` ring-hom on HexMvPoly's
 `CMvPolynomial n ℚ` compatibility façade. Two design points worth flagging,

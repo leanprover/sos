@@ -91,12 +91,9 @@ is local to the `by` block: it's used to discharge `Nat.mod_lt` /
 
 Harrison's `sos.ml:1729` lands directly on the unconditional ℕ path
 (no positivity hypothesis needed). The remaining `:1726`, `:1727`,
-`:1730`, `:1731` examples enrich correctly but their natural
-certificates require products of inequality constraints (e.g.
-`n · (m/n) ≥ 0` derived from `n ≥ 0 ∧ m/n ≥ 0`), which is a
-Schmüdgen-preordering certificate rather than a Putinar one — out of
-scope until #38 lands. See the FIXME blocks below for the per-case
-diagnoses. -/
+`:1730`, `:1731` examples need products of inequality constraints
+(e.g. `n · (m/n) ≥ 0` from `n ≥ 0 ∧ m/n ≥ 0`), from the preordering
+products or the refute branch. -/
 
 -- sos.ml:1729 — `n · (m / n) ≤ m`. Holds unconditionally over ℕ:
 -- `n · (m/n) = m - m%n ≤ m`. The unconditional witnesses (div/mod
@@ -124,27 +121,17 @@ example : ∀ m n : ℤ, n ≠ 0 → 0 ≤ m % n := by sos
 -- ℤ strict bound from `0 < n`: directly the `hgap` witness.
 example : ∀ m n : ℤ, 0 < n → m % n < n := by sos
 
--- FIXME sos.ml:1726 — `n ≠ 0 ⇒ 0 % n = 0`. With the strict bound
--- `n - (0%n) - 1 ≥ 0` in scope the cert needs `n · (0/n) ≥ 0`, a
--- product of two non-negative atoms, which Putinar can't form
--- without Schmüdgen preordering (#38).
--- example : ∀ n : ℕ, n ≠ 0 → 0 % n = 0 := by sos
+-- sos.ml:1726 — `n ≠ 0 ⇒ 0 % n = 0`.
+example : ∀ n : ℕ, n ≠ 0 → 0 % n = 0 := by sos
 
--- FIXME sos.ml:1730 — `n ≠ 0 ⇒ 0 / n = 0`. Same preordering
--- obstruction as 1726.
--- example : ∀ n : ℕ, n ≠ 0 → 0 / n = 0 := by sos
+-- sos.ml:1730 — `n ≠ 0 ⇒ 0 / n = 0`.
+example : ∀ n : ℕ, n ≠ 0 → 0 / n = 0 := by sos
 
--- FIXME sos.ml:1727 — `m < n ⇒ m / n = 0`. Refute path turns it
--- into `m/n ≥ 1 ∧ m + 1 ≤ n ⇒ False`, which needs the multiplicative
--- step `n · (m/n) ≥ n` (i.e. constraint product `n · (m/n - 1) ≥ 0`).
--- example : ∀ m n : ℕ, m < n → m / n = 0 := by sos
+-- sos.ml:1727 — `m < n ⇒ m / n = 0`: closes on the refute branch.
+example : ∀ m n : ℕ, m < n → m / n = 0 := by sos
 
--- FIXME sos.ml:1731 — `p ≠ 0 ∧ m ≤ n ⇒ m / p ≤ n / p`. Two DIV
--- sites with the same non-literal divisor `p`; both get the full
--- witness suite from `omega`. The natural refutation chains
--- `p · (m/p - n/p - 1) ≥ p` against `m - n ≤ 0`, again a Schmüdgen
--- product.
--- example : ∀ m n p : ℕ, p ≠ 0 → m ≤ n → m / p ≤ n / p := by sos
+-- sos.ml:1731 — `p ≠ 0 ∧ m ≤ n ⇒ m / p ≤ n / p`: closes on the refute branch.
+example : ∀ m n p : ℕ, p ≠ 0 → m ≤ n → m / p ≤ n / p := by sos
 
 /-! ### Refute + equality cofactor (issue #54)
 

@@ -76,9 +76,11 @@ structure GramProblem (n : Nat) where
   eqSpecs : Array (EqCofactorSpec n) := #[]
   /-- add a slack `λ ≥ 0`: certify `target − λ` -/
   slack : Bool := false
-  /-- variable permutations fixing the problem; their action on each
-  block's basis gives equalities between Gram entries -/
-  symmetries : Array (Array Nat) := #[]
+  /-- symmetries of the problem: a permutation `π` of the variables and
+  the permutation of `blocks` it induces (`π` maps the multiplier of
+  block `b` to that of block `σ[b]`). Each gives the equalities
+  `Q_b[i, j] = Q_{σ b}[π̂ i, π̂ j]` between Gram entries. -/
+  symmetries : Array (Array Nat × Array Nat) := #[]
 
 /-- What `GramProblem.solve` found. -/
 inductive GramOutcome (n : Nat) where
@@ -88,6 +90,11 @@ inductive GramOutcome (n : Nat) where
   | noLinearSolution
   /-- the matrix inequality failed -/
   | lmi (o : LMI.Outcome)
+
+def GramOutcome.describe {n : Nat} : GramOutcome n → String
+  | .found .. => "found"
+  | .noLinearSolution => "the coefficient equations have no solution"
+  | .lmi o => o.describe
 
 namespace GramProblem
 
@@ -150,17 +157,33 @@ def equations (G : GramProblem n) : Array (SpRow × Rat) := Id.run do
   let mut rows : Array (SpRow × Rat) := #[]
   for (μ, r) in eqs do
     rows := rows.push (SpRow.normalize r, G.target.coeff μ)
-  -- symmetry: Q_b[i,j] = Q_b[π i, π j]
-  if G.symmetries.size > 1 then
-    for bi in [0:G.blocks.size] do
-      let b := blocks[bi]!
-      let mut index : Std.TreeMap (CMvMonomial n) Nat compare := {}
-      for i in [0:b.size] do index := index.insert b.basis[i]! i
-      let perms := G.symmetries.filterMap fun π => Symmetry.basisPermutation π b.basis index
-      for ((i, j), (k, l)) in Symmetry.gramSymmetryConstraints b.size perms do
-        let u := off[bi]! + LDL.upperIdx b.size (min i j) (max i j)
-        let w := off[bi]! + LDL.upperIdx b.size (min k l) (max k l)
-        if u != w then rows := rows.push (SpRow.normalize #[(u, 1), (w, -1)], 0)
+  -- symmetry: merge the Gram unknowns in each orbit
+  if !G.symmetries.isEmpty then
+    let nv := G.numVars
+    let mut parent : Array Nat := Array.range nv
+    let index : Array (Std.TreeMap (CMvMonomial n) Nat compare) := G.blocks.map fun b =>
+      (Array.range b.size).foldl (fun t i => t.insert b.basis[i]! i) {}
+    for (π, σ) in G.symmetries do
+      for bi in [0:G.blocks.size] do
+        let b := blocks[bi]!
+        let bj := σ[bi]!
+        let some img := Symmetry.basisPermutation π b.basis index[bj]! | continue
+        let Nj := blocks[bj]!.size
+        for i in [0:b.size] do
+          for j in [i:b.size] do
+            let u := off[bi]! + LDL.upperIdx b.size i j
+            let w := off[bj]! + LDL.upperIdx Nj (min img[i]! img[j]!) (max img[i]! img[j]!)
+            -- union, the smaller root becoming the parent
+            let mut ru := u
+            while parent[ru]! != ru do ru := parent[ru]!
+            let mut rw := w
+            while parent[rw]! != rw do rw := parent[rw]!
+            if ru < rw then parent := parent.set! rw ru
+            else if rw < ru then parent := parent.set! ru rw
+    for u in [0:nv] do
+      let mut r := u
+      while parent[r]! != r do r := parent[r]!
+      if r != u then rows := rows.push (SpRow.normalize #[(u, 1), (r, -1)], 0)
   return rows
 
 /-- The matrix inequality for an elimination: one parameter per free Gram
@@ -225,13 +248,10 @@ def certificate (G : GramProblem n) (E : Elimination) (param : Std.HashMap Nat N
   let slack : Rat := if G.slack then (s.blocks[G.blocks.size]!)[0]! else 0
   return ({ sigmas := sigmas.toList, eqCofs := eqCofs.toList }, slack)
 
-/-- Search for a certificate of this shape. The certificate returned has
-been checked against `goal`, unless `G.slack`, in which case the caller
-checks it against the strict goal for the slack found. -/
-def solve (G : GramProblem n) (goal : Goal n) (gs ps : List (CMvPolynomial n Rat))
-    (cfg : LMI.Config := {}) : GramOutcome n := Id.run do
-  let some E := Elimination.run G.numVars G.equations | return .noLinearSolution
-  let (L, param) := G.toLMI E
+/-- Solve the matrix inequality `L` of elimination `E`. -/
+def solveWith (G : GramProblem n) (goal : Goal n) (gs ps : List (CMvPolynomial n Rat))
+    (cfg : LMI.Config) (E : Elimination) (L : LMI) (param : Std.HashMap Nat Nat) :
+    GramOutcome n := Id.run do
   -- a slack must come out strictly positive
   let cfg := if G.slack then { cfg with definite := [G.blocks.size] } else cfg
   match L.solve cfg with
@@ -243,6 +263,23 @@ def solve (G : GramProblem n) (goal : Goal n) (gs ps : List (CMvPolynomial n Rat
     if cert.checks goal gs ps then return .found cert 0
     return .lmi .unrounded
   | o => return .lmi o
+
+
+/-- Search for a certificate of this shape, and report the block sizes
+and number of parameters of the matrix inequality. The certificate
+returned has been checked against `goal`, unless `G.slack`, in which
+case the caller checks it against the strict goal for the slack found. -/
+def solveStats (G : GramProblem n) (goal : Goal n) (gs ps : List (CMvPolynomial n Rat))
+    (cfg : LMI.Config := {}) : GramOutcome n × Array Nat × Nat :=
+  match Elimination.run G.numVars G.equations with
+  | none => (.noLinearSolution, G.allBlocks.map (·.size), 0)
+  | some E =>
+    let (L, param) := G.toLMI E
+    (G.solveWith goal gs ps cfg E L param, L.sizes, L.m)
+
+/-- `solveStats`, without the statistics. -/
+def solve (G : GramProblem n) (goal : Goal n) (gs ps : List (CMvPolynomial n Rat))
+    (cfg : LMI.Config := {}) : GramOutcome n := (G.solveStats goal gs ps cfg).1
 
 end GramProblem
 
