@@ -123,14 +123,14 @@ def shape (target : CMvPolynomial n Rat) (gs ps : List (CMvPolynomial n Rat))
 /-- The basis strategies to try at basis degree `basisDeg`: the pruned
 basis first when it is genuinely smaller, then the dense one. -/
 def basisStrategies (target : CMvPolynomial n Rat) (strategy : BasisStrategy)
-    (pruneAllowed : Bool) (basisDeg : Nat) : List BasisStrategy :=
+    (pruneAllowed : Bool) (basisDeg : Nat) (unconstrained : Bool) : List BasisStrategy :=
   let fullBasisSize := (monomialsUpTo n basisDeg).size
   -- for visibly dense targets pruning rarely shrinks the basis, and the
   -- membership tests cost an exact LP per monomial
   if !pruneAllowed || 4 * target.monomials.length ≥ fullBasisSize then [.dense]
   else
     let pruned := strategy.basisAt target basisDeg
-    let post := if target.coeff (zeroMono n) = 0 then pruned.filter (· ≠ zeroMono n) else pruned
+    let post := if target.coeff (zeroMono n) = 0 && unconstrained then pruned.filter (· ≠ zeroMono n) else pruned
     if post.size < fullBasisSize then [strategy, .dense] else [.dense]
 
 /-- The preordering cardinalities to try at each depth: Putinar

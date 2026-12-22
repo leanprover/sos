@@ -18,22 +18,26 @@ all four goals close (see the end of this file).
 -/
 
 /-- error: sos: search failed to find a certificate
-  closed: depths 0–1: the coefficient equations have no solution -/
+  closed: depth 0: the matrix inequality has no solution of moderate size, depth 1: the numerical solver did not converge
+  closed, wider bounds: depth 0: the numerical solver did not converge -/
 #guard_msgs in
 example (x : ℝ) (h : x ^ 2 = 0) : x = 0 := by sos
 
 /-- error: sos: search failed to find a certificate
-  closed: depths 0–1: the coefficient equations have no solution -/
+  closed: depths 0–1: the matrix inequality has no solution of moderate size
+  closed, wider bounds: depths 0–1: the numerical solver did not converge -/
 #guard_msgs in
 example (x : ℝ) (h : x ^ 2 ≤ 0) : x = 0 := by sos
 
 /-- error: sos: search failed to find a certificate
-  closed: depths 0–1: the coefficient equations have no solution -/
+  closed: depth 0: the matrix inequality has no solution of moderate size, depth 1: the numerical solver did not converge
+  closed, wider bounds: depth 0: the numerical solver did not converge -/
 #guard_msgs in
 example (x : ℝ) (h : x ^ 2 = 0) : x ≤ 0 := by sos
 
 /-- error: sos: search failed to find a certificate
-  closed: depths 0–1: the coefficient equations have no solution -/
+  closed: depth 0: the matrix inequality has no solution of moderate size, depth 1: the coefficient equations have no solution; the numerical solver did not converge
+  closed, wider bounds: depth 0: the numerical solver did not converge -/
 #guard_msgs in
 example (x y : ℝ) (h : x ^ 2 + y ^ 2 = 0) : x = 0 := by sos
 

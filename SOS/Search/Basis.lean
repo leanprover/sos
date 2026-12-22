@@ -269,8 +269,10 @@ def buildBlocks (target : CMvPolynomial n Rat)
   let mut blocks : Array (BlockSpec n) := #[]
   let σ₀BasisDeg := halfCeil σ₀Deg + extraDeg
   let σ₀Basis := strategy.basisAt target σ₀BasisDeg
+  -- with no hypotheses `σ₀(0) = target(0)`, so a zero constant term rules
+  -- out the constant monomial; with hypotheses the multipliers can cancel it
   let σ₀Basis :=
-    if target.coeff (zeroMono n) = 0 then
+    if target.coeff (zeroMono n) = 0 && gs.isEmpty && ps.isEmpty then
       σ₀Basis.filter (fun m => m ≠ zeroMono n)
     else σ₀Basis
   blocks := blocks.push
