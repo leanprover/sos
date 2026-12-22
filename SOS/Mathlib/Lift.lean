@@ -79,9 +79,8 @@ partial def checkUnsupportedOps (e : Expr) : MetaM Unit := do
 
 /-! ### ℕ/ℤ DIV/MOD enrichment (issue #24, #45)
 
-Harrison's `SOS_RULE` battery includes goals like `n ≤ n*n + n / 2 +
-n % 2` where the discrete-arithmetic operators `/` and `%` over
-ℕ / ℤ are essential. The SOS reifier only speaks ℝ ring arithmetic;
+In goals like `n ≤ n*n + n / 2 + n % 2` the discrete-arithmetic
+operators `/` and `%` over ℕ / ℤ are essential. The SOS reifier only speaks ℝ ring arithmetic;
 treating `a / b` as an opaque atom loses the algebraic relationship
 between divisor, quotient, and remainder.
 
@@ -610,18 +609,14 @@ partial def liftToReal : TacticM Unit := withMainContext do
       if (← getGoals).isEmpty then return
       assertNatCastNonneg
 
-/-! ### Negate-and-refute path (Harrison's `INT_SOS` trick)
+/-! ### Negate-and-refute path
 
 For ℕ/ℤ goals that are not in the quadratic module of their constraint
 cone over ℝ — e.g. `∀ n : ℕ, n ≤ n*n`, which fails Putinar at the
-admissible real point `n = 0.5` — Harrison's `INT_SOS` negates the
-conclusion, applies the integer discreteness rewrite
-`¬ (a ≤ b) ⟺ b + 1 ≤ a`, and feeds the resulting system of ℤ-side
-≤-inequalities to a real infeasibility search. See
-https://github.com/jrh13/hol-light/blob/master/Examples/sos.ml#L1336
-for `INT_SOS`'s implementation.
-
-We mirror that here:
+admissible real point `n = 0.5` — we negate the conclusion, apply the
+integer discreteness rewrite `¬ (a ≤ b) ⟺ b + 1 ≤ a`, and feed the
+resulting system of ℤ-side ≤-inequalities to a real infeasibility
+search:
 
   1. Intro leading numeric / hypothesis binders (same as `liftToReal`).
   2. `by_contra hneg`, producing `hneg : ¬ <orig_conclusion>` and goal
@@ -644,10 +639,10 @@ close the goal. We do not handle `=`-shape conclusions directly: those
 are split by the direct path via `le_antisymm`, and each ≤-subgoal can
 then take the refute branch on its own.
 
-Note: `≠`-shape conclusions, which Harrison handles via the disjunction
+Note: `≠`-shape conclusions, which need the disjunction
 `¬ (a = b) ⟺ a + 1 ≤ b ∨ b + 1 ≤ a`, are not supported here. The
-disjunction would require a case split before search, and the only
-canonical Harrison ℕ/ℤ test that exercises it (the `m * n ≠ 0` style)
+disjunction would require a case split before search, and the typical
+ℕ/ℤ goal of that shape (the `m * n ≠ 0` style)
 admits a much shorter `omega`-based proof. -/
 
 partial def refuteToReal : TacticM Unit := withMainContext do

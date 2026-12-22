@@ -6,7 +6,7 @@ import SOS
 
 open SOS CPoly
 
--- End-to-end tactic regression for issue #50 / Harrison sos.ml:1623.
+-- End-to-end tactic regression for issue #50.
 -- This primarily checks that the search terminates and returns a
 -- kernel-checked certificate for the formerly hanging affine strict
 -- case.

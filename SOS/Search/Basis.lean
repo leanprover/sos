@@ -195,8 +195,7 @@ The cofactor `qⱼ` needs degree headroom up to `σ₀Deg − pⱼ.totalDegree`.
 /-- Enumerate non-empty subsets of `[0, gs.length)` whose product has
 total degree `≤ maxDeg` and cardinality `≤ maxCard`. Each entry pairs
 the subset of indices (sorted ascending) with the product polynomial.
-Mirrors Harrison's `enumerate_products` (sos.ml:889) modulo the trivial
-empty subset (which the caller injects as the σ₀ block). Indices are
+The empty subset is left out (the caller supplies the σ₀ block). Indices are
 generated in lex order, products are accumulated incrementally to avoid
 recomputation. Constant-polynomial constraints are filtered (their
 inclusion in a product is redundant). -/

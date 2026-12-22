@@ -19,8 +19,7 @@ Layout:
 * §9 covers graceful failure (Motzkin, infimum-0 strict positivity)
   and the out-of-scope-input error messages.
 
-The full Harrison `Examples/sos.ml` port (including known
-limitations) lives in `SOSTest.Harrison`. Internal-helper invariant
+Classic benchmark goals live in `SOSTest.Classic`. Internal-helper invariant
 checks live in `SOSTest.Internal`. Exact-rational simplex tests live
 in `SOSTest.RatSimplexTests`.
 
@@ -200,12 +199,11 @@ example (n : ℕ) (x : ℝ) (_h : (n : ℝ) = x) : 0 ≤ x := by sos
 -- cast bridge is needed.
 example : ∀ n : ℕ, n < n + 1 := by sos
 
--- ℕ equality via `le_antisymm` split (Harrison `sos.ml:1725`). After
+-- ℕ equality via `le_antisymm` split. After
 -- the antisymmetric split both subgoals reduce to `0 ≤ 0`.
 example : ∀ m n : ℕ, 2*m + n = (n + m) + m := by sos
 
--- ℕ-discreteness via the negate-and-refute path (Harrison's `INT_SOS`,
--- `sos.ml:1728`). At `n := 0.5`, `n*n − n = −0.25 < 0`, so this is not
+-- ℕ-discreteness via the negate-and-refute path. At `n := 0.5`, `n*n − n = −0.25 < 0`, so this is not
 -- in the quadratic module of `{n ≥ 0}` over `ℝ[n]` and the direct
 -- Putinar path fails. `runSosWithLift` then negates the conclusion,
 -- applies `Nat.lt_iff_add_one_le`, and finds the infeasibility cert
@@ -344,9 +342,7 @@ example : True := by
   trivial
 
 -- ...but `maxRefutationPower` closes it via the Positivstellensatz power
--- refutation plus facial reduction (issue: non-SOS
--- non-negative targets). Harrison's `REAL_SOS` proves the same bare
--- Motzkin via `REAL_NONLINEAR_PROVER` at degree 8.
+-- refutation plus facial reduction.
 example (x y : ℝ) : 0 ≤ x^4*y^2 + x^2*y^4 + 1 - 3*x^2*y^2 := by
   sos (config := { maxRefutationPower := 1 })
 

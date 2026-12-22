@@ -162,8 +162,7 @@ def Certificate.fromPutinar {n : Nat}
 
 /-! ### Strict-product Positivstellensatz support
 
-For Harrison's `REAL_NONLINEAR_PROVER` boundary-tight strict-positivity
-path: the strict-positive witness `(∏ strictGs)^i` is built structurally
+For boundary-tight strict positivity: the strict-positive witness `(∏ strictGs)^i` is built structurally
 from strict hypotheses, while a closed certificate handles the residual
 `−(∏ strictGs)^i = σ₀ + Σ_T σ_T · ∏ gs[T] + Σⱼ qⱼ · pⱼ` against the
 *augmented* constraint list `gs ++ [−p]`. -/

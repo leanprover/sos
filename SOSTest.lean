@@ -6,7 +6,7 @@ import SOSTest.Axioms
 import SOSTest.BBR
 import SOSTest.DivMod
 import SOSTest.Examples
-import SOSTest.Harrison
+import SOSTest.Classic
 import SOSTest.Issue50
 import SOSTest.Issue95
 import SOSTest.Numeric

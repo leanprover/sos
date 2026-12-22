@@ -2,9 +2,10 @@
 
 [![CI](https://github.com/leanprover/sos/actions/workflows/ci.yml/badge.svg)](https://github.com/leanprover/sos/actions/workflows/ci.yml)
 
-Harrison's sum-of-squares decision procedure for nonlinear real
-arithmetic, in Lean 4. Based on the design from
-[Harrison 2007 (TPHOLs)](https://link.springer.com/chapter/10.1007/978-3-540-74591-4_9).
+A sum-of-squares decision procedure for nonlinear real arithmetic, in
+pure Lean 4: the numerical search, the exact rounding and the
+kernel-checked certificate all run inside Lean, with no external
+solver.
 
 ## Adding to your project
 
@@ -87,8 +88,8 @@ proof so it no longer depends on the numerical search at compile time:
 example (x : ℝ) : 0 ≤ x^2 + 1 := by sos?
 -- Try this:
 --   [apply] sos_witness
---     { sigmas := [([], { terms := [((1 : ℚ), CMvPolynomial.C (1 : ℚ)),
---                                   ((1 : ℚ), CMvPolynomial.X 0)] })] }
+--     { sigmas := [([], { terms := [((1 : ℚ), CMvPolynomial.X 0),
+--                                   ((1 : ℚ), CMvPolynomial.C (1 : ℚ))] })] }
 ```
 
 Witness terms are `(c, p)` pairs interpreted as `c · p²`, with
@@ -114,8 +115,7 @@ example : True := by
 
 Opting into the Positivstellensatz power refutation with
 `maxRefutationPower` closes it anyway — `by sos` negates the goal to
-`0 < -M`, searches for `-M = σ₀ + σ₁·(-M)` (Harrison's
-`REAL_NONLINEAR_PROVER`), and recovers the exact rational certificate,
+`0 < -M`, searches for `M = σ₀ + σ₁·(-M)`, and recovers the exact rational certificate,
 which lies on the boundary of the cone of PSD matrices, by facial reduction:
 
 ```lean
@@ -143,21 +143,46 @@ sos: search failed to find a certificate
 and `set_option trace.sos true` prints every attempt, with its block
 sizes, number of parameters, outcome and time.
 
-The soundness lemmas reduce to `IsSumSq.nonneg` (Mathlib) once the
-goal has been transported through the `aeval` ring-hom on HexMvPoly's
-`CMvPolynomial n ℚ` compatibility façade. Two design points worth flagging,
-both following
-Harrison's [TPHOLs 2007 paper]
-(https://link.springer.com/chapter/10.1007/978-3-540-74591-4_9):
+## How it works
+
+A certificate for `0 ≤ p` under hypotheses `gᵢ ≥ 0` and `pⱼ = 0` is an
+identity `p = σ₀ + Σ σ_S·∏_{i∈S} gᵢ + Σ qⱼ·pⱼ` with each σ a sum of
+squares. Writing each `σ = zᵀ Q z` over a monomial basis `z` (pruned by
+the Newton polytope), matching coefficients gives exact linear equations
+in the Gram entries `Q` and the cofactors `q`. These are solved exactly;
+the remaining free entries are the parameters `y` of a linear matrix
+inequality `G(y) = G₀ + Σ yₖ Gₖ ⪰ 0`, one block per σ.
+
+The matrix inequality is solved by a primal–dual interior-point method
+written in Lean (HKM direction, Mehrotra predictor–corrector), compiled
+natively with `precompileModules`:
 
 - **Rounding from the interior.** The solver looks for a point strictly
-  inside the feasible set, with a margin, and rounds that: a point on the
-  boundary of the PSD cone rarely survives rounding.
-- **Zero-pivot LDLᵀ.** Rank-deficient SOS Grams (`(x + y)²` has
-  Gram `[[1,1],[1,1]]`, rank 1) require the "completing the square"
-  routine to accept a zero pivot when the residual column is also
-  zero. Our `SOS.LDL.decompose` does this; `LDL.reconstruct` already
-  drops the zero-D contributions.
+  inside the feasible set, with a margin, and rounds that against a
+  schedule of denominators: a point on the boundary of the cone rarely
+  survives rounding. The rounded `y` is checked exactly by rational
+  LDLᵀ, after a cheap floating-point Cholesky filter.
+- **Kernel form.** When the parameters outnumber the equations that cut
+  out the image of `G`, the solver works over the matrix entries instead,
+  which gives a much smaller system.
+- **Early exits.** Infeasibility rays and interior points stop the solve
+  as soon as they are found, so an infeasible relaxation costs a few
+  iterations.
+- **Facial reduction.** When the feasible set has no interior (as for
+  Motzkin's polynomial under the power refutation), the common null
+  space of its Gram blocks is rounded to rationals and imposed exactly,
+  and the smaller problem is solved again.
+- **Symmetry.** Variable permutations that fix the problem identify Gram
+  entries, shrinking the matrix inequality.
+- **Zero-pivot LDLᵀ.** Rank-deficient Grams (`(x + y)²` has Gram
+  `[[1,1],[1,1]]`, rank 1) need a zero pivot accepted when its residual
+  column is also zero; `SOS.LDL.decompose` does this and
+  `LDL.reconstruct` drops those terms.
+
+The certificate is then checked by `decide +kernel`, and the soundness
+lemmas reduce to `mul_self_nonneg` (Mathlib) once the goal has been
+transported through the `aeval` ring-hom on HexMvPoly's
+`CMvPolynomial n ℚ` compatibility façade.
 
 ## Implementation notes
 
@@ -194,19 +219,19 @@ general `hex-mv-poly-mathlib` correspondence package.
   certificate's `ε`.
   Infeasibility uses `target = −1`.
 
-- **Single fixed relaxation level by default.** Multiplier basis sizes
-  are set once from a degree bound `D = max(deg(target), maxᵢ deg(gᵢ))`:
-  the σ₀ basis is monomials up to `⌈D/2⌉`, and each σᵢ basis is monomials
-  up to `⌈max(0, D − deg(gᵢ))/2⌉`. The default search runs no hierarchy
-  walk that bumps the relaxation order on failure, so a goal needing a
-  higher order is left open.
+- **Bounded relaxation depth.** Multiplier bases are sized from a degree
+  bound `D = max(deg(target), maxᵢ deg(gᵢ), maxⱼ deg(pⱼ))`: the σ₀ basis is
+  monomials up to `⌈D/2⌉`, and each σ basis grows by one degree per extra
+  depth. The search deepens up to `maxDepth` (default `1`, so depths 0 and
+  1), trying single hypotheses before products of up to
+  `maxSubsetCardinality` of them; a goal needing more is left open unless
+  you raise these.
 
 - **Non-SOS non-negative polynomials, opt-in.** A polynomial that is
   non-negative but not a sum of squares (Motzkin
   `x⁴y² + x²y⁴ + 1 − 3x²y²` is the canonical example) has no direct
   certificate, so the default search fails. Setting
-  `maxRefutationPower := k` enables Harrison's `REAL_NONLINEAR_PROVER`
-  power refutation: for `i = 1 … k` it searches for a certificate of
+  `maxRefutationPower := k` enables the power refutation: for `i = 1 … k` it searches for a certificate of
   `−(−p)^i` against `{−p ≥ 0}` (negate the goal, then refute `0 < −p`),
   and recovers the exact rational certificate from a boundary solution by
   **facial reduction**: the Gram blocks of every solution share a null
@@ -217,8 +242,8 @@ general `hex-mv-poly-mathlib` correspondence package.
 
 - **Search failure is not a soundness failure.** When the solver does not
   converge, when no rounding denominator validates, or when
-  LDLᵀ reconstruction can't close the certificate, `by sos` reports
-  "no certificate found" and leaves the goal open. The
+  LDLᵀ reconstruction can't close the certificate, `by sos` fails with
+  "search failed to find a certificate" and a per-route summary. The
   `Certificate.checks` predicate that closes the goal is
   `decide +kernel`-checked against `Certificate n` data, so a proof
   that goes through is independent of the floating-point solver.
@@ -274,7 +299,10 @@ The tactic runs three stages on a `by sos` goal:
 | `SOS.Numeric.*` | Dense floating-point kernels, block-diagonal SDPs, and the primal–dual interior-point solver. |
 | `SOS.LMI` | Rational linear matrix inequalities: image and kernel forms, rounding, exact check, facial reduction. |
 | `SOS.Gram` | Certificate shape → exact coefficient equations → matrix inequality → certificate. |
-| `SOS.Search` | Basis selection and the search over relaxation depth, products and strategies. |
+| `SOS.Search.Basis` | Monomial bases (Newton polytope) and constraint products. |
+| `SOS.Search.Exact` | Closed-form certificates tried before any numerical solve. |
+| `SOS.Search.Shape` | Search options, the attempt log, and certificate shapes. |
+| `SOS.Search` | The search over routes, relaxation depth, products and strategies. |
 | `SOS.Engine` | Solver façade: public `Config`, `Problem`, `Result`, `solve`, and deterministic `Result.check`. |
 | `SOS.Mathlib.Raw` | Interpretation of the raw and typed polynomial syntax over `ℝ`. |
 | `SOS.Mathlib.Certificate` | Interpretation of certificate decompositions and checked identities over `ℝ`. |
@@ -283,7 +311,7 @@ The tactic runs three stages on a `by sos` goal:
 | `SOS.Mathlib.Reify` | Atom-collecting Lean-`Expr` walker → `ParsedGoal`. |
 | `SOS.Mathlib.Lift` | Lifting and refutation bridges for `ℕ`, `ℤ`, and `ℚ`. |
 | `SOS.Mathlib.Tactic` | `by sos`, `by sos?`, `by pure_sos`, and witness elaborators. |
-| `SOSTest.Examples` | Worked examples invoking the tactic; serves as the `lake test` driver. |
+| `SOSTest.Examples` | Worked examples invoking the tactic (`lake test` builds the whole `SOSTest` library). |
 | `SOSTest.Showcase` | Curated launch/demo examples that are also covered by `lake test`. |
 
 ## Dependencies
@@ -304,9 +332,15 @@ test expectations.
 
 Apache License 2.0 (see [LICENSE](LICENSE)).
 
+## Acknowledgements
+
+The solver design (rounding from a strictly interior point, kernel-form
+solving, early-exit infeasibility detection, and more) follows ideas
+from Chris Walton's SOSLean.
+
 ## References
 
-- John Harrison, "Verifying Nonlinear Real Formulas Via Sums of Squares" (TPHOLs 2007).
+- J. Harrison, "Verifying nonlinear real formulas via sums of squares", LNCS 4732, 2007.
 - Pablo Parrilo, *Structured Semidefinite Programs and Semialgebraic Geometry* (Caltech PhD, 2000).
 - Helena Peyrl & Pablo Parrilo, "Computing sum of squares decompositions with rational coefficients" (Theor. Comput. Sci. 2008).
 - [Coq Micromega `psatz`](https://coq.inria.fr/refman/addendum/micromega.html) — design template.

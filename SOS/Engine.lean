@@ -15,13 +15,11 @@ open CPoly
 
 * `maxDepth` is the iterative-deepening cap. At each
   `extraDeg ∈ [0..maxDepth]`, the σ₀ and σᵢ bases grow by one monomial degree.
-  Harrison's `REAL_SOS` reports needing depth up to 12; each level is a fresh
-  solve and scales combinatorially with the basis. The default `1` is the
+  Hard targets can need depth 12 or more; each level is a fresh solve and scales combinatorially with the basis. The default `1` is the
   largest value with no measurable cost over `0` on the regression suite and
   unlocks the discriminant identity. Raise it per call for hard targets.
 * `maxRoundingDenomLog2` is the base-2 logarithm of the largest candidate in
-  the rounding-denominator schedule. The default `66` matches Harrison's
-  `find_rounding` ceiling. Lower it to fail faster when large denominators are
+  the rounding-denominator schedule. Lower it to fail faster when large denominators are
   not expected.
 * `basisStrategy` controls σ₀ basis pruning. `.newton` uses Reznick's
   half-Newton-polytope test via an exact-rational simplex; `.dense` disables
@@ -32,8 +30,7 @@ open CPoly
   polynomials. Search always tries Putinar first, then falls back to the cap.
   Raise it for targets, such as interval Schur inequalities, that require
   products of three or more constraints.
-* `maxRefutationPower` is Harrison's Positivstellensatz refutation exponent
-  budget. `0` disables this route. Positive values let unconstrained closed
+* `maxRefutationPower` is the Positivstellensatz refutation exponent budget. `0` disables this route. Positive values let unconstrained closed
   goals search for certificates of `−(−p)^i`, which is the route for genuinely
   non-SOS non-negative polynomials such as Motzkin's. It is disabled by
   default because every power starts a family of growing-degree solves

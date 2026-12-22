@@ -902,8 +902,7 @@ Each surviving subgoal is parsed and closed independently.
 
 For ℕ/ℤ ≤/</= goals where the direct path fails (no Putinar certificate
 over ℝ — e.g. `n ≤ n*n`, which is false at `n = 0.5`), we restore the
-pre-lift state and retry on the negate-and-refute branch (Harrison's
-`INT_SOS` trick), which routes through the existing `.infeasible` SOS
+pre-lift state and retry on the negate-and-refute branch, which routes through the existing `.infeasible` SOS
 arm. See `SOS.Lift.refuteToReal`. -/
 private def runSosWithLift (cfg : Config) (suggest? : Option Syntax)
     (tag : String) : TacticM Unit := do
@@ -946,9 +945,9 @@ private def runSosWithLift (cfg : Config) (suggest? : Option Syntax)
 
 /-! ### Boolean-combination splitter
 
-Harrison's frontend reduces a conclusion of the form `p ∧ q` or
-`p ∨ q` (possibly nested) to a finite set of refutation subproblems
-before handing each off to the SOS pipeline. We do the same:
+A conclusion of the form `p ∧ q` or `p ∨ q` (possibly nested) is
+reduced to a finite set of subproblems, each handed to the SOS
+pipeline:
 
 * `p ∧ q` — split via `And.intro` and recurse on both subgoals.
 * `p ∨ q` — try the left disjunct (via `Or.inl`) and recurse on the
