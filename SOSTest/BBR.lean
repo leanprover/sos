@@ -32,7 +32,6 @@ certificate's Gram pivots have large denominators, so it needs the
 upper end of the rounding schedule, whose default ceiling is `2^66`,
 so plain `by sos` closes it with no config. -/
 
-set_option maxHeartbeats 4000000 in
 example : ∀ x y : ℝ,
     0 ≤ 5217874549248 + 16623868928 * y - 3336250252672 * y ^ 2
       - 25477793408 * y ^ 3 + 655195946720 * y ^ 4 + 10587831584 * y ^ 5
