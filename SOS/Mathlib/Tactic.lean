@@ -800,16 +800,16 @@ private def runSosTactic (parsed : SOS.Reify.ParsedGoal) (cfg : Config)
     | .infeasible =>
       pure (.infeasible gsCMv psCMv)
   -- a problem that already failed at depth 0 resumes at depth 1
-  let (cfg, prior) ← match shallow with
+  let (minDepth, prior) ← match shallow with
     | .reuse r => do
       let fs ← r.get
       let same (f : ShallowFailure) : Bool :=
         if h : f.n = n then (h ▸ f.problem).same problem else false
       match fs.find? same with
-      | some f => pure ({ cfg with minDepth := cfg.maxDepth.min 1 }, f.log)
-      | none => pure (cfg, #[])
-    | _ => pure (cfg, #[])
-  let (result?, log) ← (SOS.Engine.solveLogged cfg problem : IO _)
+      | some f => pure (cfg.maxDepth.min 1, f.log)
+      | none => pure (0, #[])
+    | _ => pure (0, #[])
+  let (result?, log) ← (SOS.Engine.solveLogged cfg problem minDepth : IO _)
   for a in log do
     trace[sos] "{a.route}, depth {a.depth}, products of {a.card}, \
       {if a.pruned then "pruned" else "dense"} basis: blocks {a.sizes}, \

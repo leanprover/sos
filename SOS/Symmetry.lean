@@ -91,7 +91,9 @@ def candidatePermutations (n : Nat) : Array (Array Nat) :=
     out := out.push ((Array.range n).map fun i => n - 1 - i)
     return out
 
-/-- The symmetries of a problem: variable permutations `π` fixing
+/-- Symmetries of a problem, among the non-identity `candidatePermutations`
+(so not necessarily all of them for more than `maxSymmetryArity`
+variables): variable permutations `π` fixing
 `target`, permuting the inequality hypotheses `gs` (returned as `τ`,
 with `π · gs[i] = gs[τ[i]]`), and mapping each equality hypothesis to an
 equality hypothesis up to sign. -/

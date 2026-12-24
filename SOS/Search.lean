@@ -118,19 +118,18 @@ private def strictCore (opts : Options) (log : Log) (p : CMvPolynomial n Rat)
   -- an interior point is wanted, so skip the minimum-trace first solve
   let cfg : LMI.Config :=
     { denominators := roundingSchedule p gs ps opts.maxRoundingDenomLog2, onePhase := false }
+  let strategies : List BasisStrategy :=
+    if opts.basisStrategy = .dense then [.dense] else [opts.basisStrategy, .dense]
   let symmetries := SOS.Symmetry.problemSymmetries p gs ps
-  -- the slack block takes the constant term, as in `shape`
-  let basisTarget := if p.coeff (zeroMono n) = 0 then p - CMvPolynomial.C 1 else p
-  let σ₀Deg := Nat.max (Nat.max p.totalDegree
-    (gs.foldl (fun acc g => Nat.max acc g.totalDegree) 0))
-    (ps.foldl (fun acc q => Nat.max acc q.totalDegree) 0)
   for extraDeg in [opts.minDepth:opts.maxDepth + 1] do
-    -- the pruned basis only when it is genuinely smaller than the dense one
-    let strategies := basisStrategies basisTarget opts.basisStrategy
-      (opts.basisStrategy ≠ .dense) (halfCeil σ₀Deg + extraDeg) (gs.isEmpty && ps.isEmpty)
     for maxCard in cardinalitySchedule gs opts.maxSubsetCardinality do
+      let mut tried : Array (Array (Array (CMvMonomial n))) := #[]
       for strat in strategies do
         let G := shape p gs ps extraDeg strat maxCard symmetries (slack := true)
+        -- the dense bases may coincide with the pruned ones
+        let bases := G.blocks.map (·.basis)
+        if tried.contains bases then continue
+        tried := tried.push bases
         if let .found cert ε ← attempt log "strict" extraDeg maxCard strat G (.closed p) gs ps
             cfg then
           if hε : 0 < ε then
