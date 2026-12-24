@@ -65,6 +65,14 @@ inductive Problem (n : Nat) where
   | infeasible
       (gs ps : List (CMvPolynomial n Rat))
 
+/-- Do two problems have the same data? -/
+def Problem.same {n : Nat} : Problem n → Problem n → Bool
+  | .closed p gs ps, .closed p' gs' ps' => p == p' && gs == gs' && ps == ps'
+  | .strict p gs is ps, .strict p' gs' is' ps' =>
+    p == p' && gs == gs' && is == is' && ps == ps'
+  | .infeasible gs ps, .infeasible gs' ps' => gs == gs' && ps == ps'
+  | _, _ => false
+
 /-- The certificate route selected by the complete SOS search policy. -/
 inductive Result (n : Nat) where
   | closed (cert : Certificate n)
@@ -112,10 +120,12 @@ def searchOptions (cfg : SOS.Config) : SOS.Search.Options :=
 /-- Run the complete search policy for a reified problem, recording every
 matrix inequality tried in `log`. This owns all fallback choices so the
 Mathlib tactic frontend only reifies, invokes the engine, rechecks the
-result, and constructs the corresponding proof. -/
-def solveWith {n : Nat} (cfg : SOS.Config) (log : SOS.Search.Log) (problem : Problem n) :
+result, and constructs the corresponding proof. `minDepth > 0` resumes a
+search whose lower depths an earlier call already tried without success. -/
+def solveWith {n : Nat} (cfg : SOS.Config) (log : SOS.Search.Log) (problem : Problem n)
+    (minDepth : Nat := 0) :
     IO (Option (Result n)) := do
-  let opts := searchOptions cfg
+  let opts := { searchOptions cfg with minDepth }
   match problem with
   | .closed p gs ps =>
       if let some cert ← SOS.Search.runSearch opts log (.closed p) gs ps then
@@ -142,10 +152,10 @@ def solveWith {n : Nat} (cfg : SOS.Config) (log : SOS.Search.Log) (problem : Pro
       return none
 
 /-- `solveWith`, returning the attempt log as well. -/
-def solveLogged {n : Nat} (cfg : SOS.Config) (problem : Problem n) :
+def solveLogged {n : Nat} (cfg : SOS.Config) (problem : Problem n) (minDepth : Nat := 0) :
     IO (Option (Result n) × Array SOS.Search.Attempt) := do
   let log ← IO.mkRef #[]
-  let r ← solveWith cfg log problem
+  let r ← solveWith cfg log problem minDepth
   return (r, ← log.get)
 
 /-- Run the complete search policy for a reified problem. -/

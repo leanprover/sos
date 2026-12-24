@@ -280,6 +280,22 @@ example (ε : ℝ) (exponent refutation : ℕ) : ε = ε ∧ exponent + refutati
 -- no constant term: here `x² − x = (x − 1)² + 1 · (x − 1)`.
 example (x : ℝ) (_h : 1 ≤ x) : 0 ≤ x^2 - x := by sos
 
+-- The strict search tries the Newton-pruned basis first: here it shrinks
+-- the σ₀ basis to `{1, x*y}`, and only that basis rounds.
+example (x y : ℝ) : 0 < 1 + (1 / 1099511627776 : ℝ) * (x*y - 1)^2 := by sos
+
+-- `sos` works on the main goal only: splitting a conjunction or lifting a
+-- discrete goal leaves the other goals alone.
+example (x : ℝ) (P : Prop) (h : P) : (0 ≤ x^2 ∧ 0 ≤ x^4) ∧ P := by
+  constructor
+  sos
+  exact h
+
+example (n : ℕ) (P : Prop) (h : P) : n ≤ n * n ∧ P := by
+  constructor
+  sos
+  exact h
+
 -- For equality goals the suggestion includes `eqCofs := …`.
 /-- info: Try this:
   [apply] sos_witness { sigmas := [([], { terms := [] })], eqCofs := [CMvPolynomial.C (1 : ℚ)] }

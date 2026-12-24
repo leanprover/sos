@@ -233,8 +233,9 @@ their position in the concatenated upper-triangle storage. -/
 structure Kernel where
   /-- equations `Σ β_p X_p = r` cutting out the image of `G` -/
   eqs : Array (SpRow × Rat)
-  /-- `yₖ = Σ ρ_p X_p + r₀`, for each parameter (`#[]`, `0` for parameters
-  that do not affect `G`) -/
+  /-- `yₖ = Σ ρ_p X_p + r₀`, for each parameter. Parameters that never
+  become a pivot are redundant (`G` is unchanged when they are set to
+  `0` and the pivots adjusted), and get `#[]`, `0`. -/
   recover : Array (SpRow × Rat)
   deriving Inhabited
 
@@ -300,7 +301,7 @@ def kernel (L : LMI) : Kernel := Id.run do
     for (q, a) in pr do
       if q == k then continue
       if q < m then
-        -- a later pivot (already recovered) or a free parameter (taken as 0)
+        -- a later pivot (already recovered) or a redundant parameter (set to 0)
         let (rr, rc) := recover[q]!
         acc := acc.axpy (-a) rr
         c := c - a * rc

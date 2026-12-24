@@ -20,6 +20,9 @@ variable {n : Nat}
 structure Options where
   /-- base-2 logarithm of the largest rounding denominator -/
   maxRoundingDenomLog2 : Nat := 66
+  /-- smallest relaxation depth to try; positive only when resuming a
+  search that already tried the lower depths -/
+  minDepth : Nat := 0
   /-- largest relaxation depth: extra degree for every multiplier basis -/
   maxDepth : Nat := 0
   /-- basis for `σ₀` -/

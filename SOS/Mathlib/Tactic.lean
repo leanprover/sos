@@ -746,12 +746,27 @@ private def emitSosSuggestion (tk : Syntax) (certText : String)
     { suggestion := .string suggestion }
   Lean.Meta.Tactic.TryThis.addSuggestion tk sugg
 
+/-- A problem the depth-0 pass of `runSosWithLift` failed on, with its
+attempts. -/
+structure ShallowFailure where
+  n : Nat
+  problem : SOS.Engine.Problem n
+  log : Array SOS.Search.Attempt
+
+/-- How a search takes part in the staged depth-0 pass: `record` its
+failures, or `reuse` them to skip depth 0 for a problem already tried. -/
+inductive ShallowMode where
+  | off
+  | record (r : IO.Ref (Array ShallowFailure))
+  | reuse (r : IO.Ref (Array ShallowFailure))
+
 /-- The shared body of `sos` and `sos?`. Runs search for the parsed
 goal, optionally emits a `Try this:` suggestion at `suggest?`, and
 closes the goal with the resulting certificate. The error-message
 prefix (`"sos"` vs `"sos?"`) is taken from `tag`. -/
 private def runSosTactic (parsed : SOS.Reify.ParsedGoal) (cfg : Config)
-    (suggest? : Option Syntax) (tag : String) : TacticM Unit := do
+    (suggest? : Option Syntax) (tag : String) (shallow : ShallowMode := .off) :
+    TacticM Unit := do
   let n := parsed.atoms.size
   let (gPolys, pPolys) ← castConstraints parsed.constraints n
   let gsCMv := gPolys.map SOS.Poly.toCMv
@@ -784,7 +799,17 @@ private def runSosTactic (parsed : SOS.Reify.ParsedGoal) (cfg : Config)
       pure (.strict p.tree.toCMv gsCMv strictIdxs psCMv)
     | .infeasible =>
       pure (.infeasible gsCMv psCMv)
-  let (result?, log) ← (SOS.Engine.solveLogged cfg problem : IO _)
+  -- a problem that already failed at depth 0 resumes at depth 1
+  let (minDepth, prior) ← match shallow with
+    | .reuse r => do
+      let fs ← r.get
+      let same (f : ShallowFailure) : Bool :=
+        if h : f.n = n then (h ▸ f.problem).same problem else false
+      match fs.find? same with
+      | some f => pure (cfg.maxDepth.min 1, f.log)
+      | none => pure (0, #[])
+    | _ => pure (0, #[])
+  let (result?, log) ← (SOS.Engine.solveLogged cfg problem minDepth : IO _)
   for a in log do
     trace[sos] "{a.route}, depth {a.depth}, products of {a.card}, \
       {if a.pruned then "pruned" else "dense"} basis: blocks {a.sizes}, \
@@ -794,7 +819,9 @@ private def runSosTactic (parsed : SOS.Reify.ParsedGoal) (cfg : Config)
       | .closed => "a certificate"
       | .strict => "a strict-positivity certificate"
       | .infeasible => "an infeasibility certificate"
-    let lines := SOS.Search.summarize log
+    if let .record r := shallow then
+      r.modify (·.push { n, problem, log })
+    let lines := SOS.Search.summarize (prior ++ log)
     let detail := String.join (lines.toList.map (s!"\n  " ++ ·))
     throwError "{tag}: search failed to find {route}{detail}"
   unless result.check problem do
@@ -866,14 +893,14 @@ private partial def isDiscreteIneqGoal : TacticM Bool := withMainContext do
 /-- Drive parse + search on every open goal. Used by both the direct
 and refute arms of `runSosWithLift`. -/
 private def parseAndSearchAll (cfg : Config) (suggest? : Option Syntax)
-    (tag : String) : TacticM Unit := do
+    (tag : String) (shallow : ShallowMode := .off) : TacticM Unit := do
   let goals ← getGoals
   for g in goals do
     if ← g.isAssigned then continue
     setGoals [g]
     let some parsed ← SOS.Reify.parseGoalAtomic |
       throwError "{tag}: goal not in supported fragment"
-    runSosTactic parsed cfg suggest? tag
+    runSosTactic parsed cfg suggest? tag shallow
   setGoals []
 
 /-- Parse and close all current goals as explicit `PURE_SOS` goals.
@@ -915,19 +942,24 @@ private def runSosWithLift (cfg : Config) (suggest? : Option Syntax)
     -- discreteness-dependent goals.
     let st ← saveState
     -- Both routes at depth 0 first: a goal the refute branch closes
-    -- cheaply should not wait for a deep, failing direct search.
+    -- cheaply should not wait for a deep, failing direct search. Their
+    -- failures are kept (the refs survive `restore`), so the full runs
+    -- below skip depth 0 for those problems and still report it.
+    let directFails ← IO.mkRef #[]
+    let refuteFails ← IO.mkRef #[]
     if cfg.maxDepth > 0 then
       let shallow := { cfg with maxDepth := 0 }
       for refute in [false, true] do
         try
           if refute then SOS.Lift.refuteToReal else SOS.Lift.liftToReal
           parseAndSearchAll shallow suggest? tag
+            (.record (if refute then refuteFails else directFails))
           return
         -- also drop the suggestions of the abandoned attempt
         catch _ => st.restore (restoreInfo := true)
     try
       SOS.Lift.liftToReal
-      parseAndSearchAll cfg suggest? tag
+      parseAndSearchAll cfg suggest? tag (.reuse directFails)
     catch direct =>
       -- Trace the direct-path failure under `sos.lift` for debuggability:
       -- the catch is intentionally broad (any failure shape — search
@@ -938,7 +970,7 @@ private def runSosWithLift (cfg : Config) (suggest? : Option Syntax)
       trace[sos.lift] "direct path failed; trying refute: {direct.toMessageData}"
       st.restore (restoreInfo := true)
       SOS.Lift.refuteToReal
-      parseAndSearchAll cfg suggest? tag
+      parseAndSearchAll cfg suggest? tag (.reuse refuteFails)
   else
     SOS.Lift.liftToReal
     parseAndSearchAll cfg suggest? tag
@@ -1069,18 +1101,21 @@ private def runPureSos (cfg : Config) : TacticM Unit := withMainContext do
 elab_rules : tactic
   | `(tactic| sos $cfg:optConfig) => do
     let cfg ← elabConfig cfg
-    runSosBool cfg none "sos"
+    -- work on the main goal only: the splitter and the lift replace the
+    -- goal list, which must not touch sibling goals
+    focus <| runSosBool cfg none "sos"
 
 elab_rules : tactic
   | `(tactic| pure_sos $cfg:optConfig) => do
     let cfg ← elabConfig cfg
-    runPureSos cfg
+    focus <| runPureSos cfg
 
 elab_rules : tactic
   | `(tactic| sos? $cfg:optConfig) => do
     let cfg ← elabConfig cfg
     -- the suggestion replaces the whole tactic, configuration included
-    runSosBool cfg (some (← getRef)) "sos?"
+    let ref ← getRef
+    focus <| runSosBool cfg (some ref) "sos?"
 
 /-- Shared body of `sos_witness` (with and without the `with ε := …`
 suffix). Elaborates the certificate, dispatches on the parsed goal
