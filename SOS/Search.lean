@@ -46,7 +46,7 @@ def maxRetryParams : Nat := 1000
 /-- A certificate of `target = σ₀ + Σ_S σ_S·∏_{i∈S} gᵢ + Σⱼ qⱼ·pⱼ` checked
 against `goal`.
 
-Deepens the relaxation from `extraDeg = 0` to `opts.maxDepth`; at each
+Deepens the relaxation from `extraDeg = opts.minDepth` to `opts.maxDepth`; at each
 depth tries Putinar then Schmüdgen products, and the pruned basis before
 the dense one. Shapes whose matrix inequality was judged infeasible only
 up to a size bound are retried at the end with wider bounds. -/
@@ -64,7 +64,7 @@ private def feasibilityCore (opts : Options) (log : Log) (route : String)
   let cfg : LMI.Config :=
     { denominators := roundingSchedule target gs ps opts.maxRoundingDenomLog2 }
   let mut retry : Array (Nat × Nat × BasisStrategy × GramProblem n) := #[]
-  for extraDeg in [0:opts.maxDepth + 1] do
+  for extraDeg in [opts.minDepth:opts.maxDepth + 1] do
     for maxCard in cardinalitySchedule gs opts.maxSubsetCardinality do
       if let some cert := tryConstantProductCertificate target gs ps goal extraDeg maxCard then
         return some cert
@@ -118,10 +118,16 @@ private def strictCore (opts : Options) (log : Log) (p : CMvPolynomial n Rat)
   -- an interior point is wanted, so skip the minimum-trace first solve
   let cfg : LMI.Config :=
     { denominators := roundingSchedule p gs ps opts.maxRoundingDenomLog2, onePhase := false }
-  let strategies : List BasisStrategy :=
-    if opts.basisStrategy = .dense then [.dense] else [opts.basisStrategy, .dense]
   let symmetries := SOS.Symmetry.problemSymmetries p gs ps
-  for extraDeg in [0:opts.maxDepth + 1] do
+  -- the slack block takes the constant term, as in `shape`
+  let basisTarget := if p.coeff (zeroMono n) = 0 then p - CMvPolynomial.C 1 else p
+  let σ₀Deg := Nat.max (Nat.max p.totalDegree
+    (gs.foldl (fun acc g => Nat.max acc g.totalDegree) 0))
+    (ps.foldl (fun acc q => Nat.max acc q.totalDegree) 0)
+  for extraDeg in [opts.minDepth:opts.maxDepth + 1] do
+    -- the pruned basis only when it is genuinely smaller than the dense one
+    let strategies := basisStrategies basisTarget opts.basisStrategy
+      (opts.basisStrategy ≠ .dense) (halfCeil σ₀Deg + extraDeg) (gs.isEmpty && ps.isEmpty)
     for maxCard in cardinalitySchedule gs opts.maxSubsetCardinality do
       for strat in strategies do
         let G := shape p gs ps extraDeg strat maxCard symmetries (slack := true)
@@ -172,9 +178,14 @@ def runStrictProduct (opts : Options) (log : Log) (p : CMvPolynomial n Rat)
   let polDeg := pol.totalDegree
   if polDeg = 0 then return none
   let augGs := gs ++ [-p]
-  let iMax := (p.totalDegree + 2 * opts.maxDepth + 2) / polDeg
+  let budget (d : Nat) := (p.totalDegree + 2 * d + 2) / polDeg
+  let iMax := budget opts.maxDepth
   for i in [1:iMax + 1] do
     let target := -(pol ^ i)
+    -- the depths below `minDepth` were searched only for the powers within
+    -- that shallower run's budget
+    let opts := if opts.minDepth > 0 && i > budget (opts.minDepth - 1) then
+      { opts with minDepth := 0 } else opts
     if let some cert ← runFeasibilitySearch opts log s!"strict product, power {i}" target
         augGs ps (.closed target) then
       return some { cert, strictGs, exponent := i }

@@ -2,14 +2,15 @@
 Copyright (c) 2026 Kim Morrison. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 
-Variable-permutation symmetry detection for the σ₀ Gram block. A
-permutation `π : Fin n → Fin n` is a *symmetry of the problem*
-`target = σ₀ + Σ σᵢ·gᵢ + Σ qⱼ·pⱼ` iff it fixes every input
-polynomial (`target`, every `gᵢ`, every `pⱼ`). For such π, the σ₀
-Gram matrix `Q` admits the symmetry `Q[π̂(i), π̂(j)] = Q[i, j]` where
-`π̂` is the lift of π to the σ₀ basis monomials. This file builds the
-permutation group of the problem and the resulting equality
-constraints on `Q` for the search to impose.
+Variable-permutation symmetries of a search problem
+`target = σ₀ + Σ_S σ_S·∏ gᵢ + Σ qⱼ·pⱼ`. A permutation `π` of the
+variables is a symmetry when it fixes `target`, permutes the inequality
+hypotheses `gs` (by a permutation `τ` of their indices) and maps each
+equality hypothesis to one up to sign. Then `π` maps the certificate's
+blocks to blocks (block `S` to block `τ(S)`), and a certificate can be
+averaged over the group, so the search may require
+`Q_{τ(S)}[π̂ i, π̂ j] = Q_S[i, j]`, where `π̂` is the lift of `π` to the
+block's monomial basis. `SOS.Gram` imposes those equalities.
 -/
 import SOS.Polynomial
 import Std.Data.TreeMap
@@ -18,10 +19,9 @@ namespace SOS.Symmetry
 
 open CPoly
 
-/-- Maximum `n` for which we enumerate the full symmetric group `S_n`.
-`5! = 120`; beyond this the cost of generate-then-filter outweighs the
-gain. Targets with `n > 5` get the trivial (identity-only) symmetry
-group, which makes the symmetry pipeline a no-op. -/
+/-- Maximum `n` for which we enumerate the full symmetric group `S_n`
+(`5! = 120`). For more variables `candidatePermutations` tests a few
+generators instead. -/
 def maxSymmetryArity : Nat := 5
 
 /-- All permutations of `[0, n)` as length-`n` arrays, in lex order
@@ -77,21 +77,6 @@ def applyVarPerm (perm : Array Nat) (p : CMvPolynomial n Rat) :
       acc := acc + CMvPolynomial.monomial (permuteMono perm m) c
   return acc
 
-/-- The variable-permutation symmetry group of the problem
-`target = σ₀ + Σ σᵢ·gᵢ + Σ qⱼ·pⱼ`: permutations of `Fin n` that fix
-`target`, every `gᵢ`, and every `pⱼ` simultaneously. Identity is
-always included. -/
-def detectSymmetries (target : CMvPolynomial n Rat)
-    (gs : List (CMvPolynomial n Rat)) (ps : List (CMvPolynomial n Rat)) :
-    Array (Array Nat) := Id.run do
-  let mut out : Array (Array Nat) := #[]
-  for π in allPermutations n do
-    if applyVarPerm π target = target ∧
-        gs.all (fun g => applyVarPerm π g = g) ∧
-        ps.all (fun p => applyVarPerm π p = p) then
-      out := out.push π
-  return out
-
 /-- Variable permutations worth testing: the whole symmetric group for
 at most `maxSymmetryArity` variables; otherwise the adjacent
 transpositions, the rotation and the reversal (their orbits are those of
@@ -135,15 +120,13 @@ def problemSymmetries (target : CMvPolynomial n Rat)
     if ok then out := out.push (π, τ)
   return out
 
-/-! ### Lifting a variable permutation to the σ₀ basis -/
+/-! ### Lifting a variable permutation to a block basis -/
 
-/-- Lift a variable permutation `π` to a permutation `π̂` on the σ₀
-basis indices: `π̂(i)` is the index of `permuteMono π basis[i]` in
-`basis`. Returns `none` if some permuted basis monomial falls outside
-the basis (shouldn't happen for a symmetry of `target` on the
-half-Newton-polytope basis — Newton(π·t) = π·Newton(t), so the
-half-Newton basis is closed under π; for the dense `monomialsUpTo n d`
-basis closure is automatic since `π` preserves total degree). -/
+/-- Map the monomial basis of one block into another's under a variable
+permutation `π`: entry `i` is the index of `permuteMono π basis[i]` in
+the target basis (`basisIndex`). `none` if some permuted monomial is
+missing there, in which case the caller does not impose the symmetry on
+that block. -/
 def basisPermutation (perm : Array Nat) (basis : Array (CMvMonomial n))
     (basisIndex : Std.TreeMap (CMvMonomial n) Nat compare) :
     Option (Array Nat) := Id.run do
@@ -155,57 +138,5 @@ def basisPermutation (perm : Array Nat) (basis : Array (CMvMonomial n))
     | some j => out := out.push j
     | none   => return none
   return some out
-
-/-! ### Gram-symmetry constraint generation -/
-
-/-- Encode an unordered pair `(i, j)` with `i, j < N` as a single
-`Nat` in `[0, N²)`. The pair is first normalised so `i ≤ j`. -/
-@[inline] private def pairIdx (N i j : Nat) : Nat :=
-  if i ≤ j then i * N + j else j * N + i
-
-/-- Walk parent pointers to the root. No path compression — chains
-stay short because we union by linking the smaller-index root onto
-the larger-index root, and orbits over `N ≤ ~30` basis entries are
-small. -/
-private partial def ufFind (parent : Array Nat) (i : Nat) : Nat :=
-  let p := parent[i]?.getD i
-  if p = i then i else ufFind parent p
-
-/-- For each non-trivial orbit on the unordered pairs `{(i, j) : i ≤ j < N}`
-under the action of `basisPerms` (each π acts by `(i, j) ↦ (π i, π j)`),
-return one `(pair, root)` entry for every pair that is *not* its orbit
-representative. The root of each orbit is the lex-smallest pair
-(normalised so the first coordinate ≤ the second). The caller emits
-one `Q[pair] − Q[root] = 0` constraint per entry. -/
-def gramSymmetryConstraints (N : Nat) (basisPerms : Array (Array Nat)) :
-    Array ((Nat × Nat) × (Nat × Nat)) := Id.run do
-  let total := N * N
-  let mut parent : Array Nat := Array.range total
-  for π in basisPerms do
-    for i in [0:N] do
-      for j in [i:N] do
-        let pi := π[i]?.getD i
-        let pj := π[j]?.getD j
-        let a := pairIdx N i j
-        let b := pairIdx N pi pj
-        if a ≠ b then
-          let ra := ufFind parent a
-          let rb := ufFind parent b
-          if ra ≠ rb then
-            -- Link the larger-rooted index onto the smaller, so roots
-            -- end up at the lex-smallest pair (small `i*N+j` ⇔ small
-            -- `(i, j)` lex).
-            if ra < rb then parent := parent.set! rb ra
-            else parent := parent.set! ra rb
-  let mut out : Array ((Nat × Nat) × (Nat × Nat)) := #[]
-  for i in [0:N] do
-    for j in [i:N] do
-      let p := pairIdx N i j
-      let r := ufFind parent p
-      if r ≠ p then
-        let ri := r / N
-        let rj := r % N
-        out := out.push ((i, j), (ri, rj))
-  return out
 
 end SOS.Symmetry

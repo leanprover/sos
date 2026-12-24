@@ -39,6 +39,9 @@ open CPoly
 structure Config where
   /-- Iterative-deepening cap for polynomial bases; see `Config`. -/
   maxDepth : Nat := 1
+  /-- First relaxation depth to try. The tactic raises it when an earlier
+  pass already searched the lower depths without success. -/
+  minDepth : Nat := 0
   /-- Base-2 logarithm of the largest rationalisation denominator. -/
   maxRoundingDenomLog2 : Nat := 66
   /-- Basis pruning strategy used by the SDP search; see `Config`. -/
@@ -64,6 +67,14 @@ inductive Problem (n : Nat) where
       (ps : List (CMvPolynomial n Rat))
   | infeasible
       (gs ps : List (CMvPolynomial n Rat))
+
+/-- Do two problems have the same data? -/
+def Problem.same {n : Nat} : Problem n → Problem n → Bool
+  | .closed p gs ps, .closed p' gs' ps' => p == p' && gs == gs' && ps == ps'
+  | .strict p gs is ps, .strict p' gs' is' ps' =>
+    p == p' && gs == gs' && is == is' && ps == ps'
+  | .infeasible gs ps, .infeasible gs' ps' => gs == gs' && ps == ps'
+  | _, _ => false
 
 /-- The certificate route selected by the complete SOS search policy. -/
 inductive Result (n : Nat) where
@@ -106,7 +117,8 @@ def Result.check {n : Nat} (problem : Problem n) (result : Result n) : Bool :=
 
 /-- The search options of a configuration. -/
 def searchOptions (cfg : SOS.Config) : SOS.Search.Options :=
-  { maxRoundingDenomLog2 := cfg.maxRoundingDenomLog2, maxDepth := cfg.maxDepth,
+  { maxRoundingDenomLog2 := cfg.maxRoundingDenomLog2, minDepth := cfg.minDepth,
+    maxDepth := cfg.maxDepth,
     basisStrategy := cfg.basisStrategy, maxSubsetCardinality := cfg.maxSubsetCardinality }
 
 /-- Run the complete search policy for a reified problem, recording every
